@@ -1,16 +1,16 @@
 // Anna Astra — сцена «Погружение» на движке Dioramas.
 // Реалистичная комната: деревянный пол, оштукатуренные стены, окно с лунным
-// лучом (raymarched volumetric), свечи с живым пламенем, объёмный туман,
-// пыль в луче света. Volumetric-эффект — порт src/core/volumetric.js (MIT).
+// лучом (raymarched volumetric — порт volumetric.js из Dioramas, MIT),
+// свечи с живым пламенем, объёмный fbm-туман, пыль в луче света.
 import * as THREE from 'three';
-import { Effect, BlendFunction } from 'postprocessing';
+import { Effect, EffectAttribute, BlendFunction } from 'postprocessing';
 import { Engine, studioEnvironment, normalize, prepModel, smooth } from './engine.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const MOBILE = innerWidth < 760;
 window.__astraStatus?.push('✓ three 0.186 загружен');
 
-/* ---- космос внутри шара (шейдер) ---- */
+/* ---- космос внутри шара ---- */
 const COSMOS_VERT = 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }';
 const COSMOS_FRAG = [
   'varying vec3 vDir;',
@@ -43,7 +43,6 @@ function radialTexture(inner, outer, size = 256) {
   return new THREE.CanvasTexture(c);
 }
 
-/* ---- процедурные текстуры ---- */
 function woodTexture() {
   const S = 1024;
   const c = document.createElement('canvas'); c.width = c.height = S;
@@ -51,20 +50,16 @@ function woodTexture() {
   x.fillStyle = '#2a1d12'; x.fillRect(0, 0, S, S);
   for (let i = 0; i < 260; i++) {
     const y = Math.random() * S;
-    const w = 2 + Math.random() * 9;
     x.strokeStyle = Math.random() > 0.5
       ? 'rgba(120,86,52,' + (0.05 + Math.random() * 0.10) + ')'
       : 'rgba(12,8,4,' + (0.06 + Math.random() * 0.12) + ')';
-    x.lineWidth = w;
+    x.lineWidth = 2 + Math.random() * 9;
     x.beginPath();
     x.moveTo(0, y);
     for (let px = 0; px <= S; px += 64) x.lineTo(px, y + Math.sin(px * 0.01 + i) * 6);
     x.stroke();
   }
-  for (let i = 0; i < 6; i++) {
-    x.fillStyle = 'rgba(8,5,3,.5)';
-    x.fillRect(i * S / 6, 0, 2, S);
-  }
+  for (let i = 0; i < 6; i++) { x.fillStyle = 'rgba(8,5,3,.5)'; x.fillRect(i * S / 6, 0, 2, S); }
   for (let i = 0; i < 900; i++) {
     x.fillStyle = 'rgba(180,140,90,' + (Math.random() * 0.05) + ')';
     x.fillRect(Math.random() * S, Math.random() * S, 1.5, 1.5);
@@ -314,19 +309,67 @@ class VolumetricSpotEffect extends Effect {
   constructor(camera, { density = 0.12, noise = 0.82, noiseScale = 1.2, maxDist = 26, wind = [0.02, 0.05, 0.01], floorY = -0.85 } = {}) {
     const vec3s = () => [0, 1, 2, 3].map(() => new THREE.Vector3());
     super('VolumetricSpotEffect', VOL_FRAG, {
-      attributes: undefined,
+      attributes: EffectAttribute.DEPTH,
       blendFunction: BlendFunction.NORMAL,
-      extraUniforms: null,
-      uniformsMap: null,
-      defines: null,
-      extensions: null,
+      uniforms: new Map([
+        ['uProjInv', new THREE.Uniform(new THREE.Matrix4())],
+        ['uCamWorld', new THREE.Uniform(new THREE.Matrix4())],
+        ['uCamPos', new THREE.Uniform(new THREE.Vector3())],
+        ['uCount', new THREE.Uniform(0)],
+        ['uLPos', new THREE.Uniform(vec3s())],
+        ['uLDir', new THREE.Uniform(vec3s())],
+        ['uLCol', new THREE.Uniform(vec3s())],
+        ['uLCone', new THREE.Uniform([0, 1, 2, 3].map(() => new THREE.Vector2(0.9, 0.95)))],
+        ['uLRange', new THREE.Uniform([0.05, 0.05, 0.05, 0.05])],
+        ['uDensity', new THREE.Uniform(density)],
+        ['uTime', new THREE.Uniform(0)],
+        ['uNoise', new THREE.Uniform(noise)],
+        ['uNoiseScale', new THREE.Uniform(noiseScale)],
+        ['uMaxDist', new THREE.Uniform(maxDist)],
+        ['uWind', new THREE.Uniform(new THREE.Vector3(...wind))],
+        ['uFloorY', new THREE.Uniform(floorY)],
+      ]),
     });
+    this.camera = camera;
+    this.lights = [];
+    this._p = new THREE.Vector3();
+    this._d = new THREE.Vector3();
+  }
+
+  add(light, { scale = 0.02, range = 0.04, softness = 0.12 } = {}) {
+    this.lights.push({ light, scale, range, softness });
+    return this;
+  }
+
+  update(renderer, inputBuffer, dt) {
+    const u = this.uniforms;
+    const cam = this.camera;
+    u.get('uProjInv').value.copy(cam.projectionMatrixInverse);
+    u.get('uCamWorld').value.copy(cam.matrixWorld);
+    u.get('uCamPos').value.setFromMatrixPosition(cam.matrixWorld);
+    u.get('uTime').value += dt;
+    const n = Math.min(4, this.lights.length);
+    u.get('uCount').value = n;
+    for (let i = 0; i < n; i++) {
+      const it = this.lights[i];
+      it.light.updateMatrixWorld();
+      it.light.target.updateMatrixWorld();
+      this._p.setFromMatrixPosition(it.light.matrixWorld);
+      this._d.setFromMatrixPosition(it.light.target.matrixWorld).sub(this._p).normalize();
+      u.get('uLPos').value[i].copy(this._p);
+      u.get('uLDir').value[i].copy(this._d);
+      const on = it.light.visible ? it.light.intensity * it.scale : 0;
+      u.get('uLCol').value[i].set(it.light.color.r * on, it.light.color.g * on, it.light.color.b * on);
+      const outer = Math.cos(it.light.angle);
+      const inner = Math.cos(it.light.angle * (1 - Math.max(it.light.penumbra, it.softness)));
+      u.get('uLCone').value[i].set(outer, inner);
+      u.get('uLRange').value[i] = it.range;
+    }
   }
 }
 
 export function createWorld(canvas) {
   window.__astraStatus?.push('✓ сборка сцены…');
-  /* ---- прожекторы создаются ДО движка: volumetric-эффект строится в пост-стеке и их подхватывает ---- */
   let moonSpot, candleSpot;
 
   const engine = new Engine({
@@ -368,7 +411,6 @@ export function createWorld(canvas) {
   rim.position.set(2.6, 2.2, -2.4);
   scene.add(rim);
 
-  /* лунный прожектор из окна (светит на шар) + световой столб свечи */
   moonSpot = new THREE.SpotLight(0xaab8ff, 150, 22, 0.22, 0.65, 1.2);
   moonSpot.position.set(3.4, 4.8, -1.6);
   moonSpot.target.position.set(0.2, 0.1, 0.3);
@@ -419,7 +461,6 @@ export function createWorld(canvas) {
   wallLeft.receiveShadow = true;
   room.add(wallLeft); reg(wallLeft);
 
-  /* окно на правой стене — источник лунного луча */
   const win = new THREE.Mesh(
     new THREE.PlaneGeometry(1.7, 2.3),
     new THREE.MeshBasicMaterial({ color: 0x9fb4d8, transparent: true, opacity: 0.85 })
@@ -445,7 +486,6 @@ export function createWorld(canvas) {
   cloth.receiveShadow = true;
   room.add(cloth); reg(cloth);
 
-  /* свечи: воск + пламя */
   const waxMat = new THREE.MeshStandardMaterial({ color: 0xd9cdb4, roughness: 0.7 });
   const flameTex = flameTexture();
   const flames = [];
@@ -453,17 +493,17 @@ export function createWorld(canvas) {
     const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, d[2], 16), waxMat);
     wax.position.set(d[0], -0.845 + d[2] / 2, d[1]);
     wax.castShadow = true;
-    room.add(wax);
+    room.add(wax); reg(wax);
     const fl = new THREE.Sprite(new THREE.SpriteMaterial({
       map: flameTex, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     fl.scale.set(0.16, 0.34, 1);
     fl.position.set(d[0], -0.845 + d[2] + 0.15, d[1]);
     room.add(fl);
-    flames.push({ sp: fl, ph: i * 2.4, bx: d[3] });
+    flames.push({ sp: fl, ph: i * 2.4 });
   });
 
-  /* реквизит (шар, карты, руны) — группа: скрытается когда появится Meshy-модель */
+  /* реквизит — группа: скрывается когда появится Meshy-модель */
   const props = new THREE.Group();
   room.add(props);
 
@@ -544,7 +584,7 @@ export function createWorld(canvas) {
   });
   reg(props);
 
-  /* ---- ПЫЛЬ: частицы в луче света ---- */
+  /* ---- ПЫЛЬ: частицы в луче ---- */
   const dustN = MOBILE ? 500 : 1500;
   const dustGeo = new THREE.BufferGeometry();
   const dpos = new Float32Array(dustN * 3), dseed = new Float32Array(dustN), dsize = new Float32Array(dustN);
@@ -566,7 +606,6 @@ export function createWorld(canvas) {
     uniforms: {
       uTime: { value: 0 }, uPR: { value: Math.min(devicePixelRatio || 1, 2) },
       uBeamPos: { value: beamPos }, uBeamDir: { value: beamDir }, uBeamLen: { value: beamLen },
-      uBoost: { value: 1 },
     },
     vertexShader: [
       'attribute float aSeed; attribute float aSize;',
@@ -601,8 +640,7 @@ export function createWorld(canvas) {
   const dust = new THREE.Points(dustGeo, dustMat);
   scene.add(dust);
 
-  /* ---- ТУМАН: билборды с анимированным fbm-шумом ---- */
-  const fogMats = [];
+  /* ---- ТУМАН: билборды с fbm-шумом ---- */
   const fogShader = (alpha) => new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uAlpha: { value: alpha } },
     transparent: true, depthWrite: false,
@@ -626,12 +664,11 @@ export function createWorld(canvas) {
     ].join('\n'),
   });
   const fogBillboards = [];
-  [[-1.2, 0.1, -2.4, 10, 4.4, 0.14], [1.4, -0.05, -3.8, 12, 5, 0.12], [0.2, -0.3, -5.4, 14, 5.5, 0.10]].forEach((d, i) => {
+  [[-1.2, 0.1, -2.4, 10, 4.4, 0.14], [1.4, -0.05, -3.8, 12, 5, 0.12], [0.2, -0.3, -5.4, 14, 5.5, 0.10]].forEach(d => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(d[3], d[4]), fogShader(d[5]));
     m.position.set(d[0], d[1], d[2]);
     scene.add(m);
-    fogMats.push(m);
-    fogBillboards.push({ mesh: m, y: d[1] });
+    fogBillboards.push({ mesh: m });
   });
 
   /* ---- PBR-модели ---- */
@@ -643,7 +680,6 @@ export function createWorld(canvas) {
     { name: 'quartz', local: 'assets/models/quartz.glb',
       remote: 'https://raw.githubusercontent.com/blendi-remade/dioramas/main/public/models/lithos/quartz.glb',
       pos: [2.55, -0.85, -0.6], size: 0.95, rotY: -0.4 },
-    /* ВАША модель из Meshy: появится в assets/models/model.glb — подменит реквизит */
     { name: 'meshy-set', local: 'assets/models/model.glb',
       pos: [0.25, -0.85, 0.45], size: 3.0, rotY: -0.45, replace: true },
   ];
@@ -709,7 +745,6 @@ export function createWorld(canvas) {
     cosmosMat.uniforms.uTime.value = t;
     cosmos.rotation.y = t * 0.02;
     dustMat.uniforms.uTime.value = t;
-    dustMat.uniforms.uBoost.value = 1 + P * 0.6;
     fogMats.forEach(m => { m.material.uniforms.uTime.value = t; });
 
     const rf = 1 - smooth(0.58, 0.8, P);
@@ -732,10 +767,6 @@ export function createWorld(canvas) {
     fogBillboards.forEach(b => {
       b.mesh.rotation.y = Math.atan2(camera.position.x - b.mesh.position.x, camera.position.z - b.mesh.position.z);
     });
-    fogPlanes?.length;
-    fogBillboards.forEach(() => {});
-    fogPlanes0();
-    function fogPlanes0() {}
 
     flames.forEach(f => {
       f.sp.scale.set(0.14 + 0.03 * Math.sin(t * 13 + f.ph), 0.32 + 0.06 * Math.sin(t * 17 + f.ph + 1), 1);
