@@ -390,7 +390,7 @@ export function createWorld(canvas) {
   const { scene, camera, renderer } = engine;
 
   scene.environment = studioEnvironment(renderer, {
-    top: 0x141022, bottom: 0x04030a,
+    top: 0x191430, bottom: 0x04030a,
     panels: [
       { pos: [-6, 2, 3], size: [4, 3], intensity: 2.4, color: 0xffb45e },
       { pos: [6, 3, -2], size: [3, 5], intensity: 1.4, color: 0x8f7bff },
@@ -671,7 +671,7 @@ export function createWorld(canvas) {
     fogBillboards.push({ mesh: m });
   });
 
-  /* ---- PBR-модели: лежат на столе лицевой стороной вверх ---- */
+  /* ---- PBR-модели ---- */
   const gltfLoader = new GLTFLoader();
   const MODELS = [
     { name: 'astrolabe', local: 'assets/models/astrolabe.glb',
@@ -687,12 +687,26 @@ export function createWorld(canvas) {
     gltfLoader.load(url, gltf => {
       try {
         const obj = gltf.scene;
-        if (cfg.layFlat) obj.rotation.x = -Math.PI / 2;
-        obj.rotation.z = cfg.rotY;
-        normalize(obj, cfg.size, { ground: true, axis: 'y' });
-        obj.position.set(cfg.pos[0], -0.85, cfg.pos[2]);
+        if (cfg.layFlat) {
+          /* сначала нормализуем в вертикальной ориентации по макс. измерению,
+             затем кладём плашмя лицевой стороной вверх — масштаб не взрывается */
+          normalize(obj, cfg.size, { ground: false, axis: 'max' });
+          const wrap = new THREE.Group();
+          wrap.add(obj);
+          obj.position.y = -obj.geometry ? 0 : 0;
+          wrap.rotation.x = -Math.PI / 2;
+          wrap.rotation.z = cfg.rotY;
+          const box = new THREE.Box3().setFromObject(wrap);
+          const c = box.getCenter(new THREE.Vector3());
+          wrap.position.set(cfg.pos[0] - c.x, -0.85 - box.min.y, cfg.pos[2] - c.z);
+          room.add(wrap); reg(wrap);
+        } else {
+          normalize(obj, cfg.size, { ground: true, axis: 'max' });
+          obj.rotation.y = cfg.rotY;
+          obj.position.set(cfg.pos[0], -0.85, cfg.pos[2]);
+          room.add(obj);
+        }
         prepModel(obj, renderer, { cast: true, receive: true, env: 1 });
-        room.add(obj);
         if (cfg.replace) {
           props.visible = false;
           table.visible = false;
