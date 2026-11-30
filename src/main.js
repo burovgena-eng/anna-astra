@@ -7,6 +7,9 @@ const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FINE = matchMedia('(pointer: fine)').matches;
 
 window.__astraStatus?.push('✓ модуль main.js');
+/* убрать строку ожидания, когда модуль реально загрузился */
+window.__astraStatus = window.__astraStatus.filter(s => !s.startsWith('…'));
+window.__astraStatus.unshift('… инициализация сцены');
 document.documentElement.classList.add('js');
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 scrollTo(0, 0);
@@ -15,9 +18,11 @@ scrollTo(0, 0);
 let world = null;
 try {
   world = createWorld(qs('#sky'));
+  window.__astraStatus = window.__astraStatus.filter(s => s !== '… инициализация сцены');
   window.__astraStatus?.push('✓ 3D-мир собран');
 } catch (e) {
   console.warn('[Astra] движок не запустился:', e);
+  window.__astraStatus = window.__astraStatus.filter(s => s !== '… инициализация сцены');
   window.__astraStatus?.push('✗ 3D-мир: ' + (e?.message || e));
 }
 

@@ -35,7 +35,7 @@
     "three": "https://unpkg.com/three@0.186.1/build/three.module.js",
     "three/addons/": "https://unpkg.com/three@0.186.1/examples/jsm/",
     "postprocessing": "https://esm.sh/postprocessing@6.39.5?external=three",
-    "n8ao": "https://esm.sh/n8ao@2.0.1?external=three"
+    "n8ao": "https://unpkg.com/n8ao@2.1.0/dist/N8AO.js"
   }
 }
 </script>
@@ -43,7 +43,6 @@
 <body>
 
 <script>
-/* bootstrap диагностики: работает даже если модули не загрузились */
 window.__astraStatus = window.__astraStatus || [];
 window.__astraStatus.push('… загрузка модулей (three / пост-стек)');
 </script>
@@ -380,27 +379,10 @@ window.__astraStatus.push('… загрузка модулей (three / пост
 </div>
 
 <script>
-/* диагностический щит: виден прямо на странице, без консоли */
-(function(){
-  var box = document.createElement('div');
-  box.id = 'astra-debug';
-  box.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:120;font:11px/1.55 ui-monospace,SFMono-Regular,monospace;color:#EFE9DC;background:rgba(5,4,10,.78);border:1px solid rgba(216,183,118,.4);border-radius:10px;padding:10px 12px;max-width:340px;pointer-events:none;backdrop-filter:blur(6px)';
-  document.body.appendChild(box);
-  window.__astraStatus = window.__astraStatus || [];
-  var done = false;
-  function render(){
-    var fps = window.__fps ? (' · ' + window.__fps + ' fps') : '';
-    box.innerHTML = '<b style="color:#D8B776">◈ Anna Astra · диагностика</b>' + fps + '<br>' +
-      (window.__astraStatus.join('<br>') || 'инициализация…');
-  }
-  setInterval(render, 400);
-  setTimeout(function(){
-    var ok = window.__astraStatus.some(function(s){ return s.indexOf('✓') === 0; });
-    if (!ok) window.__astraStatus.push('✗ JS-модуль не загрузился — проверьте сеть/CDN или напишите мне');
-    done = true; render();
-  }, 7000);
-})();
+window.__astraStatus = window.__astraStatus || [];
+window.__astraStatus.push('… загрузка модулей (three / пост-стек)');
 </script>
+
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
