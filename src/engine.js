@@ -1,6 +1,6 @@
 // Порт render-ядра из Dioramas (github.com/blendi-remade/dioramas), MIT License.
 // Адаптировано для Anna Astra. Пост-стек (N8AO + bloom + AgX + SMAA) грузится
-// асинхронно: до готовности сцена рендерится напрямую — без чёрных пауз.
+// асинхронно; поддержка depth-texture для объёмного света (volumetric).
 import * as THREE from 'three';
 
 export { THREE };
@@ -18,7 +18,7 @@ export class Engine {
     });
     const r = this.renderer;
     r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.NoToneMapping; // тонмаппинг в пост-стеке
+    r.toneMapping = THREE.NoToneMapping;
     r.shadowMap.enabled = shadows;
     r.shadowMap.type = THREE.PCFShadowMap;
     if (background !== null && !alpha) r.setClearColor(background, 1);
@@ -36,6 +36,7 @@ export class Engine {
     this.post = null;
     this._postCfg = post;
     this._postReady = false;
+    this._pendingPasses = [];
 
     this.resize = this.resize.bind(this);
     addEventListener('resize', this.resize);
@@ -45,6 +46,11 @@ export class Engine {
     });
 
     this._initPostAsync();
+  }
+
+  addPass(pass) {
+    if (this.post && this._postReady) this.post.composer.addPass(pass);
+    else this._pendingPasses.push(pass);
   }
 
   async _initPostAsync() {
@@ -58,7 +64,10 @@ export class Engine {
           window.__astraStatus?.push('⚠ N8AO недоступен — рендер без AO');
         }
       }
-      const composer = new pp.EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
+      const composer = new pp.EffectComposer(this.renderer, {
+        frameBufferType: THREE.HalfFloatType, multisampling: 0,
+        depthTexture: p.depthTexture === true,
+      });
       composer.addPass(new pp.RenderPass(this.scene, this.camera));
       let ao = null;
       if (n8 && p.ao !== false) {
@@ -74,6 +83,7 @@ export class Engine {
         intensity: 1.15, luminanceThreshold: 0.72, luminanceSmoothing: 0.3, mipmapBlur: true, radius: 0.7, levels: 8,
         ...(p.bloom ?? {}),
       }));
+      if (typeof p.extra === 'function') effects.push(...p.extra(this.camera, this.scene));
       const toneKey = String(p.tone ?? 'agx').toUpperCase();
       effects.push(new pp.ToneMappingEffect({ mode: pp.ToneMappingMode[toneKey] ?? pp.ToneMappingMode.AGX }));
       if (p.vignette !== false) effects.push(new pp.VignetteEffect({ offset: 0.3, darkness: 0.62, ...(p.vignette ?? {}) }));
@@ -84,6 +94,8 @@ export class Engine {
       }
       composer.addPass(new pp.EffectPass(this.camera, ...effects));
       if (p.smaa !== false) composer.addPass(new pp.EffectPass(this.camera, new pp.SMAAEffect()));
+      for (const pass of this._pendingPasses) composer.addPass(pass);
+      this._pendingPasses = [];
       composer.setSize(this._w, this._h, false);
       this.post = { composer, ao };
       this._postReady = true;
@@ -141,7 +153,7 @@ export class Engine {
   }
 }
 
-/** Студийное окружение (PMREM): тёмный купол + мягкие панели-софтбоксы. */
+/** Студийное окружение (PMREM): купол + панели-софтбоксы. */
 export function studioEnvironment(renderer, {
   top = 0x1a1a1f, bottom = 0x050506, panels = [], blur = 0.04,
 } = {}) {
@@ -169,7 +181,6 @@ export function studioEnvironment(renderer, {
   return rt.texture;
 }
 
-/** Вписать объект в размер и поставить на y=0. */
 export function normalize(obj, size = 2, { ground = true, axis = 'max' } = {}) {
   obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj);
@@ -184,7 +195,6 @@ export function normalize(obj, size = 2, { ground = true, axis = 'max' } = {}) {
   return obj;
 }
 
-/** Подготовка модели: тени, анизотропия, окружение. */
 export function prepModel(obj, renderer, { cast = true, receive = true, env = 1 } = {}) {
   const aniso = renderer.capabilities.getMaxAnisotropy();
   obj.traverse(o => {
