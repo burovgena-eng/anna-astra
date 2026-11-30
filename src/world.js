@@ -4,7 +4,7 @@
 // пыль в луче света. Volumetric — порт src/core/volumetric.js из Dioramas (MIT).
 import * as THREE from 'three';
 import { Effect, EffectAttribute, BlendFunction } from 'postprocessing';
-import { Engine, studioEnvironment, normalize, prepModel, smooth } from './engine.js';
+import { Engine, studioEnvironment, normalize, prepModel, smooth } from './engine.js?v=7';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const MOBILE = innerWidth < 760;
@@ -376,29 +376,29 @@ export function createWorld(canvas) {
     canvas, fov: 45, background: 0x050309, exposure: 1.25,
     shadows: !MOBILE,
     post: MOBILE
-      ? { ao: false, depthTexture: false, bloom: { intensity: 0.9, luminanceThreshold: 0.75 }, tone: 'agx', vignette: { offset: 0.3, darkness: 0.6 }, noise: 0.04 }
+      ? { ao: false, depthTexture: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8 }, tone: 'agx', vignette: { offset: 0.3, darkness: 0.6 }, noise: 0.04 }
       : { ao: { intensity: 2.6, aoRadius: 1.4, distanceFalloff: 1.1 }, depthTexture: true,
-          bloom: { intensity: 1.1, luminanceThreshold: 0.7, mipmapBlur: true, radius: 0.7 }, tone: 'agx',
+          bloom: { intensity: 0.85, luminanceThreshold: 0.8, mipmapBlur: true, radius: 0.7 }, tone: 'agx',
           vignette: { offset: 0.3, darkness: 0.62 }, noise: 0.05,
           extra: (camera) => {
-            const vol = new VolumetricSpotEffect(camera, { density: 0.18, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -0.85 });
-            vol.add(moonSpot, { scale: 0.02, range: 0.02, softness: 0.2 });
-            vol.add(candleSpot, { scale: 0.03, range: 0.06, softness: 0.35 });
+            const vol = new VolumetricSpotEffect(camera, { density: 0.2, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -0.85 });
+            vol.add(moonSpot, { scale: 0.028, range: 0.02, softness: 0.2 });
+            vol.add(candleSpot, { scale: 0.035, range: 0.06, softness: 0.35 });
             return [vol];
           } },
   });
   const { scene, camera, renderer } = engine;
 
   scene.environment = studioEnvironment(renderer, {
-    top: 0x191430, bottom: 0x05040a,
+    top: 0x141022, bottom: 0x04030a,
     panels: [
-      { pos: [-6, 2, 3], size: [4, 3], intensity: 3.2, color: 0xffb45e },
-      { pos: [6, 3, -2], size: [3, 5], intensity: 1.8, color: 0x8f7bff },
+      { pos: [-6, 2, 3], size: [4, 3], intensity: 2.4, color: 0xffb45e },
+      { pos: [6, 3, -2], size: [3, 5], intensity: 1.4, color: 0x8f7bff },
     ],
   });
   window.__astraStatus?.push('✓ PMREM-свет (студия)');
   scene.fog = new THREE.FogExp2(0x050309, 0.035);
-  camera.position.set(0, 0.55, 6.5);
+  camera.position.set(0, 0.85, 7.2);
 
   scene.add(new THREE.AmbientLight(0x3a3350, 1.6));
   const candle = new THREE.PointLight(0xffb45e, 90, 14, 2);
@@ -526,24 +526,24 @@ export function createWorld(canvas) {
 
   const glassMat = MOBILE
     ? new THREE.MeshPhysicalMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0, clearcoat: 1 })
-    : new THREE.MeshPhysicalMaterial({ transmission: 1, thickness: 1.4, roughness: 0.06, ior: 1.45, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.4, specularIntensity: 1 });
+    : new THREE.MeshPhysicalMaterial({ transmission: 1, thickness: 1.4, roughness: 0.06, ior: 1.45, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.9, specularIntensity: 0.8 });
   const glass = new THREE.Mesh(new THREE.SphereGeometry(1.0, 64, 48), glassMat);
   glass.position.set(0, 0.2, 0);
   props.add(glass);
 
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({
     map: radialTexture('rgba(242,220,168,.5)', 'rgba(242,220,168,0)'),
-    transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending,
+    transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
-  halo.scale.set(3.6, 3.6, 1);
+  halo.scale.set(2.6, 2.6, 1);
   halo.position.set(0, 0.2, -0.5);
   props.add(halo);
 
   const hl = new THREE.Sprite(new THREE.SpriteMaterial({
     map: radialTexture('rgba(255,246,228,.9)', 'rgba(255,246,228,0)', 128),
-    transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending,
+    transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
-  hl.scale.set(0.8, 0.8, 1);
+  hl.scale.set(0.6, 0.6, 1);
   hl.position.set(-0.45, 0.75, 0.72);
   props.add(hl);
 
@@ -671,15 +671,15 @@ export function createWorld(canvas) {
     fogBillboards.push({ mesh: m });
   });
 
-  /* ---- PBR-модели ---- */
+  /* ---- PBR-модели: лежат на столе лицевой стороной вверх ---- */
   const gltfLoader = new GLTFLoader();
   const MODELS = [
     { name: 'astrolabe', local: 'assets/models/astrolabe.glb',
       remote: 'https://raw.githubusercontent.com/blendi-remade/dioramas/main/public/models/reliquary/astrolabe.glb',
-      pos: [-2.55, -0.85, 0.1], size: 1.2, rotY: 0.55 },
+      pos: [-2.3, -0.85, 0.5], size: 1.0, rotY: 0.4, layFlat: true },
     { name: 'quartz', local: 'assets/models/quartz.glb',
       remote: 'https://raw.githubusercontent.com/blendi-remade/dioramas/main/public/models/lithos/quartz.glb',
-      pos: [2.55, -0.85, -0.6], size: 0.95, rotY: -0.4 },
+      pos: [2.5, -0.85, 0.9], size: 0.85, rotY: -0.4, layFlat: true },
     { name: 'meshy-set', local: 'assets/models/model.glb',
       pos: [0.25, -0.85, 0.45], size: 3.0, rotY: -0.45, replace: true },
   ];
@@ -687,8 +687,9 @@ export function createWorld(canvas) {
     gltfLoader.load(url, gltf => {
       try {
         const obj = gltf.scene;
-        normalize(obj, cfg.size, { ground: true });
-        obj.rotation.y = cfg.rotY;
+        if (cfg.layFlat) obj.rotation.x = -Math.PI / 2;
+        obj.rotation.z = cfg.rotY;
+        normalize(obj, cfg.size, { ground: true, axis: 'y' });
         obj.position.set(cfg.pos[0], -0.85, cfg.pos[2]);
         prepModel(obj, renderer, { cast: true, receive: true, env: 1 });
         room.add(obj);
@@ -723,12 +724,12 @@ export function createWorld(canvas) {
   }
 
   function camAt(p) {
-    const startZ = MOBILE ? 7.4 : 6.5;
+    const startZ = MOBILE ? 8.0 : 7.2;
     let z, y;
     if (p < 0.45) {
       const t = smooth(0, 1, p / 0.45);
       z = startZ - (startZ - 2.4) * t;
-      y = 0.55 - (0.55 - 0.22) * t;
+      y = 0.85 - (0.85 - 0.22) * t;
     } else if (p < 0.78) {
       const t2 = smooth(0, 1, (p - 0.45) / 0.33);
       z = 2.4 - (2.4 - 1.05) * t2;
