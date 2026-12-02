@@ -4,7 +4,7 @@
 // пыль в луче света. Volumetric — порт src/core/volumetric.js из Dioramas (MIT).
 import * as THREE from 'three';
 import { Effect, EffectAttribute, BlendFunction } from 'postprocessing';
-import { Engine, studioEnvironment, normalize, prepModel, smooth } from './engine.js?v=7';
+import { Engine, studioEnvironment, normalize, prepModel, smooth } from './engine.js?v=8';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const MOBILE = innerWidth < 760;
@@ -688,12 +688,9 @@ export function createWorld(canvas) {
       try {
         const obj = gltf.scene;
         if (cfg.layFlat) {
-          /* сначала нормализуем в вертикальной ориентации по макс. измерению,
-             затем кладём плашмя лицевой стороной вверх — масштаб не взрывается */
           normalize(obj, cfg.size, { ground: false, axis: 'max' });
           const wrap = new THREE.Group();
           wrap.add(obj);
-          obj.position.y = -obj.geometry ? 0 : 0;
           wrap.rotation.x = -Math.PI / 2;
           wrap.rotation.z = cfg.rotY;
           const box = new THREE.Box3().setFromObject(wrap);
@@ -760,7 +757,7 @@ export function createWorld(canvas) {
     cosmosMat.uniforms.uTime.value = t;
     cosmos.rotation.y = t * 0.02;
     dustMat.uniforms.uTime.value = t;
-    fogMats.forEach(m => { m.material.uniforms.uTime.value = t; });
+    fogBillboards.forEach(b => { b.mesh.material.uniforms.uTime.value = t; });
 
     const rf = 1 - smooth(0.58, 0.8, P);
     room.visible = rf > 0.02;
