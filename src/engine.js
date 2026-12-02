@@ -135,7 +135,16 @@ export class Engine {
       if (document.hidden) return;
       const dt = Math.min(this.clock.getDelta(), 1 / 20);
       this.time += dt;
-      for (const f of this.ticks) f(dt, this.time);
+      /* защита: ошибка в тике не имеет права убить рендер — она видна в щите */
+      for (const f of this.ticks) {
+        try { f(dt, this.time); } catch (e) {
+          if (!this._tickErrorShown) {
+            this._tickErrorShown = true;
+            window.__astraStatus?.push('✗ ошибка анимации: ' + (e?.message || e));
+            if (window.console) console.warn('[Astra] ошибка тика:', e);
+          }
+        }
+      }
       if (this.paused) return;
       this.render(dt);
       for (const f of this.afters) f(dt, this.time);

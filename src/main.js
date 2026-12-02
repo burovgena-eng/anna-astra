@@ -1,5 +1,5 @@
 // Anna Astra — точка входа (движок-ветка): скролл-хореография, UI, форма.
-import { createWorld } from './world.js?v=7';
+import { createWorld } from './world.js?v=8';
 
 const qs = (s, r = document) => r.querySelector(s);
 const qsa = (s, r = document) => Array.from(r.querySelectorAll(s));
