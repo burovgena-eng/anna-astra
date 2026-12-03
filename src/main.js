@@ -80,62 +80,83 @@ qsa('a[href^="#"]').forEach(a => a.addEventListener('click', e => {
   if (el) {
     e.preventDefault();
     closeMenu();
-    el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' });
+    el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
   }
 }));
 
-/* ---------- Reveal при скролле ---------- */
-const io = new IntersectionObserver(entries => {
-  entries.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
-}, { threshold: 0.18 });
-qsa('[data-reveal]').forEach(el => io.observe(el));
+/* ---------- Reveal ---------- */
+if ('IntersectionObserver' in window && !REDUCED) {
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+  }, { threshold: 0.12 });
+  qsa('[data-reveal]').forEach(el => io.observe(el));
+} else {
+  qsa('[data-reveal]').forEach(el => el.classList.add('in'));
+}
 
-/* ---------- Магнитные кнопки + кастомный курсор ---------- */
+/* ---------- Курсор ---------- */
 if (FINE && !REDUCED) {
-  const dot = qs('.cursor-dot');
-  const ring = qs('.cursor-ring');
-  const label = qs('.cursor-label', ring);
-  let rx = innerWidth / 2, ry = innerHeight / 2, tx = rx, ty = ry;
-  addEventListener('pointermove', e => {
-    tx = e.clientX; ty = e.clientY;
-    if (dot) { dot.style.transform = `translate(${tx}px, ${ty}px)`; }
-  }, { passive: true });
-  (function loop() {
-    rx += (tx - rx) * 0.16; ry += (ty - ry) * 0.16;
-    if (ring) ring.style.transform = `translate(${rx}px, ${ry}px)`;
-    requestAnimationFrame(loop);
-  })();
-  qsa('[data-cursor]').forEach(el => {
-    el.addEventListener('pointerenter', () => { if (ring) { ring.classList.add('active'); if (label) label.textContent = el.dataset.cursor || ''; } });
-    el.addEventListener('pointerleave', () => { if (ring) ring.classList.remove('active'); });
-  });
-  qsa('.magnetic').forEach(el => {
-    el.addEventListener('pointermove', e => {
-      const r = el.getBoundingClientRect();
-      el.style.setProperty('--mx', ((e.clientX - r.left) / r.width - 0.5) * 14 + 'px');
-      el.style.setProperty('--my', ((e.clientY - r.top) / r.height - 0.5) * 10 + 'px');
+  const dot = qs('.cursor-dot'), ring = qs('.cursor-ring'), label = qs('.cursor-label');
+  if (dot && ring) {
+    document.body.classList.add('has-cursor');
+    let cx = -100, cy = -100, rx = -100, ry = -100;
+    addEventListener('mousemove', e => { cx = e.clientX; cy = e.clientY; });
+    document.addEventListener('mouseleave', () => { dot.style.opacity = 0; ring.style.opacity = 0; });
+    document.addEventListener('mouseenter', () => { dot.style.opacity = 1; ring.style.opacity = 1; });
+    (function loop() {
+      rx += (cx - rx) * 0.16; ry += (cy - ry) * 0.16;
+      dot.style.transform = `translate(${cx}px,${cy}px)`;
+      ring.style.transform = `translate(${rx}px,${ry}px)`;
+      requestAnimationFrame(loop);
+    })();
+    qsa('a, button, .tcard, input, textarea, label').forEach(el => {
+      el.addEventListener('mouseenter', () => {
+        ring.classList.add('is-active');
+        const host = el.closest('[data-cursor]');
+        if (host && label) label.textContent = host.getAttribute('data-cursor');
+      });
+      el.addEventListener('mouseleave', () => { ring.classList.remove('is-active'); if (label) label.textContent = ''; });
     });
-    el.addEventListener('pointerleave', () => { el.style.setProperty('--mx', '0px'); el.style.setProperty('--my', '0px'); });
+  }
+}
+
+/* ---------- Магнитные кнопки ---------- */
+if (FINE && !REDUCED) {
+  qsa('.magnetic').forEach(el => {
+    el.addEventListener('mousemove', e => {
+      const r = el.getBoundingClientRect();
+      el.style.transform = `translate(${(e.clientX - (r.left + r.width / 2)) * 0.22}px,${(e.clientY - (r.top + r.height / 2)) * 0.3}px)`;
+    });
+    el.addEventListener('mouseleave', () => { el.style.transform = 'translate(0,0)'; });
   });
 }
 
-/* ---------- Карты направлений: переворот ---------- */
+/* ---------- Таро-карты ---------- */
 qsa('.tcard').forEach(card => {
-  const flip = () => {
-    const pressed = card.getAttribute('aria-pressed') === 'true';
-    card.setAttribute('aria-pressed', String(!pressed));
+  const inner = qs('.tcard-inner', card);
+  const toggle = () => {
+    card.classList.toggle('is-flipped');
+    card.setAttribute('aria-pressed', card.classList.contains('is-flipped') ? 'true' : 'false');
   };
-  card.addEventListener('click', flip);
-  card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
-  const btn = qs('.tc-btn', card);
-  if (btn) btn.addEventListener('click', e => {
-    e.stopPropagation();
-    const svc = btn.dataset.service;
-    const radio = qs(`input[name="service"][value="${svc}"]`);
-    if (radio) radio.checked = true;
-    qsa('.sr-item').forEach(w => w.classList.toggle('checked', w.querySelector('input').checked));
+  card.addEventListener('click', e => { if (!e.target.closest('a, button')) toggle(); });
+  card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  if (FINE && !REDUCED) {
+    card.addEventListener('mousemove', e => {
+      if (card.classList.contains('is-flipped')) return;
+      const r = card.getBoundingClientRect();
+      inner.style.setProperty('--rx', ((e.clientY - r.top) / r.height - 0.5) * -9 + 'deg');
+      inner.style.setProperty('--ry', ((e.clientX - r.left) / r.width - 0.5) * 11 + 'deg');
+    });
+    card.addEventListener('mouseleave', () => {
+      inner.style.setProperty('--rx', '0deg');
+      inner.style.setProperty('--ry', '0deg');
+    });
+  }
+  qsa('[data-service]', card).forEach(btn => btn.addEventListener('click', () => {
+    const inp = qs(`input[name="service"][value="${btn.getAttribute('data-service')}"]`);
+    if (inp) inp.checked = true;
     qs('#booking')?.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' });
-  });
+  }));
 });
 
 /* ---------- FAQ ---------- */
@@ -218,6 +239,5 @@ if (form) {
   });
 }
 
-/* ---------- Год в футере ---------- */
-const year = qs('#year');
-if (year) year.textContent = String(new Date().getFullYear());
+const yearEl = qs('#year');
+if (yearEl) yearEl.textContent = String(new Date().getFullYear());
