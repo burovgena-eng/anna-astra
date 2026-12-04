@@ -2,6 +2,14 @@
 
 Люксовый сайт астролога Анны: астрология · таро · руны.
 
+> **Что нового — декабрь 2026.** В папке `next/` лежит полная версия сайта на
+> Next.js 16 с настоящей 3D-сценой «Погружение»: авторская диорама Анны (GLB),
+> PBR-текстуры, объёмный свет, пыль, туман и пост-стек (N8AO + Bloom + AgX + SMAA).
+> Сцена сделана «darkness-first»: почти чёрная комната, свет оставлен точками —
+> свеча, лунный луч из окна, мистический фиолетовый над шаром. Инструкция запуска —
+> в [`next/README.md`](next/README.md). Исследование 3D-движков — в
+> [`docs/ENGINE-RESEARCH.md`](docs/ENGINE-RESEARCH.md).
+
 ## Как работает hero — три режима (авто-выбор)
 
 | Приоритет | Файл в `assets/` | Что происходит |
@@ -86,6 +94,8 @@ var CANDLE = { x: 0.025, y: 0.21 };
 **GitHub Pages:** Settings → Pages → Deploy from a branch → `main` / `(root)`.
 **Vercel:** Import repo → Framework: Other → Deploy.
 Локально: `python -m http.server 8000`.
+
+Для Next.js-версии: Vercel → Import repo → Root Directory: `next` (или `cd next && bun run dev` локально).
 
 ## Чек-лист перед публикацией
 
