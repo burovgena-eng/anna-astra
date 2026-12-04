@@ -313,7 +313,7 @@
     scene = new THREE.Scene();
     /* тёмный туман: дальняя стена и края стола тонут в черноте,
        диорама остаётся у камеры — контрастной, но в тени */
-    scene.fog = new THREE.FogExp2(0x04020a, 0.07);
+    scene.fog = new THREE.FogExp2(0x04020a, 0.075);
     camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 60);
     camera.position.set(0, 0.55, 6.5);
     clock = new THREE.Clock();
@@ -359,7 +359,7 @@
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(6, 3.4);
       backdropImg.material.map = tex;
-      backdropImg.material.color = new THREE.Color(0x221c29);
+      backdropImg.material.color = new THREE.Color(0x1b1622);
       backdropImg.material.needsUpdate = true;
       backdropImg.material.visible = true;
       backdropProc.visible = false;
