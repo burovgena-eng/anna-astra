@@ -23,6 +23,9 @@
   var glassMat, cosmosMat, cosmosMesh;
   var fogPlanes = [], glows = [];
   var mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+  var lastT = 0;
+  /* состояние свечного света: цель дрожи обновляется редко, пламя изредка вздрагивает */
+  var flick = { next: 0, target: 0.92, v: 0.92, dipNext: 2.4, dipT0: 0, dipAmp: 0 };
 
   /* детерминированный генератор случайных чисел (пропорции камней и т.п.) */
   var seed = 1234567;
@@ -302,32 +305,39 @@
     renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setClearColor(0x050309, 1);
+    renderer.setClearColor(0x030207, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.85;
+    renderer.toneMappingExposure = 0.72;
 
     scene = new THREE.Scene();
+    /* тёмный туман: дальняя стена и края стола тонут в черноте,
+       диорама остаётся у камеры — контрастной, но в тени */
+    scene.fog = new THREE.FogExp2(0x04020a, 0.07);
     camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 60);
     camera.position.set(0, 0.55, 6.5);
     clock = new THREE.Clock();
 
-    /* darkness-first: почти чёрная комната, свет — свеча, холодный контровой и мягкий ключ на шар */
-    scene.add(new THREE.AmbientLight(0x241c3a, 0.34));
-    var warm = new THREE.PointLight(0xe9b96a, 1.5, 10, 2);
-    warm.position.set(-2.4, 1.7, 1.8);
-    scene.add(warm);
-    var cool = new THREE.PointLight(0x6f5fc0, 0.5, 12, 2);
-    cool.position.set(2.6, 2.3, -2.6);
-    scene.add(cool);
-    var ballKey = new THREE.PointLight(0xffd9a0, 0.9, 4.5, 2);
-    ballKey.position.set(0.4, 1.3, 1.9);
-    scene.add(ballKey);
+    /* darkness-first: почти чёрная комната. Свет — один узкий свечной огонёк
+       с редким дрожанием: маленький радиус, свет не растекается в стороны и
+       прячет несовершенства 3D в тени. Контровой лишь едва отделяет силуэт. */
+    scene.add(new THREE.AmbientLight(0x140f1e, 0.16));
+    var candleL = new THREE.PointLight(0xffb46b, 1.15, 2.8, 2);
+    candleL.position.set(-2.1, 1.05, 0.9);
+    scene.add(candleL);
+    var candleR = new THREE.PointLight(0xffc98a, 0.5, 1.9, 2);
+    candleR.position.set(1.75, 0.78, 0.35);
+    scene.add(candleR);
+    var rim = new THREE.PointLight(0x7a6ab0, 0.14, 5, 2);
+    rim.position.set(1.8, 1.6, -2.2);
+    scene.add(rim);
 
     roomGroup = new THREE.Group();
     scene.add(roomGroup);
 
+    /* фон во весь экран: 46x26 покрывает любой аспект — пустых полей больше нет.
+       Стена почти чёрная: читается лишь намёком на кирпичную кладку */
     var backdropProc = new THREE.Mesh(
-      new THREE.PlaneGeometry(17, 9.6),
+      new THREE.PlaneGeometry(46, 26),
       new THREE.MeshBasicMaterial({ map: makeBackdropTexture(), transparent: true, opacity: 1 })
     );
     backdropProc.position.set(0, 0.4, -6);
@@ -335,7 +345,7 @@
     backdropArr.push(backdropProc);
 
     var backdropImg = new THREE.Mesh(
-      new THREE.PlaneGeometry(17, 9.6),
+      new THREE.PlaneGeometry(46, 26),
       new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.96, visible: false })
     );
     backdropImg.material.visible = false;
@@ -346,9 +356,9 @@
     new THREE.TextureLoader().load('assets/textures/brick_diff_2k.jpg', function (tex) {
       tex.anisotropy = 4;
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(2.2, 1.2);
+      tex.repeat.set(6, 3.4);
       backdropImg.material.map = tex;
-      backdropImg.material.color = new THREE.Color(0x55505e);
+      backdropImg.material.color = new THREE.Color(0x221c29);
       backdropImg.material.needsUpdate = true;
       backdropImg.material.visible = true;
       backdropProc.visible = false;
@@ -474,30 +484,42 @@
       addShadow(d[0], d[1], 0.75, 0.4, true);
     });
 
-    /* Туман */
-    var fogTex = radialTexture('rgba(255,255,255,.55)', 'rgba(255,255,255,0)', 256);
+    /* Туман — тёмный. Плоскости с чёрно-фиолетовым градиентом (обычное
+       смешивание) висят между диорамой и стеной и глотают фон, края стола
+       и всё лишнее вокруг. Один едва тёплый след остаётся у свечей. */
+    var fogTexDark = radialTexture('rgba(6,3,14,0.92)', 'rgba(6,3,14,0)', 256);
+    var fogTexWarm = radialTexture('rgba(232,190,120,.5)', 'rgba(232,190,120,0)', 256);
     var fogDefs = MOBILE
-      ? [[-2, 0.5, -1.2, 0x9a8cc8], [1.8, 0.1, -2, 0xd8b776]]
-      : [[-2.4, 0.55, -1.3, 0x9a8cc8], [2.2, 0.25, -2.1, 0xd8b776], [0, -0.35, -3.1, 0x8a7fb0], [0.5, 0.7, -4.4, 0xb7a8f2]];
+      ? [[0, 0.5, -3.4, 0.5, 15, 7, 0], [-1.5, -0.3, -2.2, 0.34, 11, 6, 0], [-1.4, -0.2, -1.6, 0.05, 10, 4, 1]]
+      : [[0, 0.45, -4.4, 0.62, 20, 9, 0], [-3.4, 0.2, -3.2, 0.5, 14, 8, 0], [3.6, -0.2, -3.0, 0.5, 14, 8, 0],
+         [0, -0.55, -2.0, 0.4, 12, 6, 0], [-1.6, -0.25, -1.5, 0.05, 11, 4, 1]];
     fogDefs.forEach(function (d, i) {
+      var warm = d[6] === 1;
       var m = new THREE.Mesh(
-        new THREE.PlaneGeometry(9, 4),
-        new THREE.MeshBasicMaterial({ map: fogTex, color: d[3], transparent: true, opacity: 0.11, depthWrite: false, blending: THREE.AdditiveBlending })
+        new THREE.PlaneGeometry(d[4], d[5]),
+        new THREE.MeshBasicMaterial({
+          map: warm ? fogTexWarm : fogTexDark,
+          color: warm ? 0xe8be78 : 0x06030e,
+          transparent: true,
+          opacity: d[3],
+          depthWrite: false,
+          blending: warm ? THREE.AdditiveBlending : THREE.NormalBlending
+        })
       );
       m.position.set(d[0], d[1], d[2]);
       m.userData.skipFade = true;
       roomGroup.add(m);
-      fogPlanes.push({ mesh: m, bx: d[0], op: 0.11, sp: 0.18 + i * 0.07, ph: i * 1.7 });
+      fogPlanes.push({ mesh: m, bx: d[0], by: d[1], op: d[3], sp: 0.12 + i * 0.05, ph: i * 1.7, warm: warm });
     });
 
-    /* Свечи */
+    /* Свечи — огоньки, от которых идёт свет */
     var candleGlow = radialTexture('rgba(255,196,120,.85)', 'rgba(255,196,120,0)', 128);
     [[-2.1, 0.85, 0.9, 1.5], [1.75, 0.6, 0.35, 1.1]].forEach(function (d, i) {
-      var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: candleGlow, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending }));
+      var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: candleGlow, transparent: true, opacity: i ? 0.24 : 0.34, depthWrite: false, blending: THREE.AdditiveBlending }));
       s.scale.set(d[3], d[3], 1);
       s.position.set(d[0], d[1], d[2]);
       roomGroup.add(s);
-      glows.push({ sprite: s, base: d[3], op: 0.32, ph: i * 2.6, flicker: 1 });
+      glows.push({ sprite: s, base: d[3], op: i ? 0.24 : 0.34, ph: i * 2.6, flicker: 1 });
     });
 
     roomGroup.traverse(function (o) {
@@ -546,6 +568,8 @@
   function animate() {
     rafId = requestAnimationFrame(animate);
     var t = clock.getElapsedTime();
+    var dt = Math.min(0.05, t - (lastT || t));
+    lastT = t;
     if (cosmosMat) cosmosMat.uniforms.uTime.value = t;
     cosmosMesh.rotation.y = t * 0.02;
 
@@ -572,14 +596,32 @@
     cosmosMat.uniforms.uVivid.value = 0.5 + 0.5 * ss(0.25, 0.75, P);
 
     fogPlanes.forEach(function (f) {
-      f.mesh.position.x = f.bx + Math.sin(t * f.sp + f.ph) * 0.7;
-      f.mesh.material.opacity = f.op * (0.75 + 0.25 * Math.sin(t * 0.45 + f.ph)) * rf;
+      f.mesh.position.x = f.bx + Math.sin(t * f.sp + f.ph) * 0.55;
+      f.mesh.position.y = f.by + Math.sin(t * f.sp * 0.6 + f.ph * 1.3) * 0.18;
+      f.mesh.material.opacity = f.op * (0.8 + 0.2 * Math.sin(t * 0.4 + f.ph)) * rf;
     });
     glows.forEach(function (g) {
       var s = g.base * (g.flicker ? (0.9 + 0.07 * Math.sin(t * 11 + g.ph) + 0.04 * Math.sin(t * 23 + g.ph * 2)) : 1);
       g.sprite.scale.set(s, s, 1);
       g.sprite.material.opacity = g.op * rf;
     });
+
+    /* свеча: спокойный свет с лёгкой дрожью; изредка — короткий «вздох» пламени.
+       Радиус ограничен (2.8 / 1.9), поэтому свет почти не расходится в стороны. */
+    if (t > flick.next) {
+      flick.next = t + 0.45 + Math.random() * 1.3;
+      flick.target = 0.84 + Math.random() * 0.18;
+    }
+    if (t > flick.dipNext) {
+      flick.dipNext = t + 2.6 + Math.random() * 4.8;
+      flick.dipT0 = t;
+      flick.dipAmp = 0.28 + Math.random() * 0.26;
+    }
+    var dipE = (flick.dipT0 && t < flick.dipT0 + 0.32) ? Math.sin((t - flick.dipT0) / 0.32 * Math.PI) : 0;
+    flick.v += (flick.target - flick.v) * Math.min(1, dt * 5);
+    var fl = Math.max(0.3, flick.v - dipE * (flick.dipAmp || 0));
+    candleL.intensity = 1.15 * fl;
+    candleR.intensity = 0.5 * (0.72 + 0.28 * fl);
 
     var bs = 1 + 0.025 * ss(0, 1, P);
     backdropArr.forEach(function (b) {
