@@ -24,6 +24,7 @@
   var fogPlanes = [], glows = [];
   var mouse = { x: 0, y: 0, tx: 0, ty: 0 };
   var lastT = 0;
+  var candleL = null, candleR = null, rim = null;
   /* состояние свечного света: цель дрожи обновляется редко, пламя изредка вздрагивает */
   var flick = { next: 0, target: 0.92, v: 0.92, dipNext: 2.4, dipT0: 0, dipAmp: 0 };
 
@@ -307,7 +308,7 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setClearColor(0x030207, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.72;
+    renderer.toneMappingExposure = 0.8;
 
     scene = new THREE.Scene();
     /* тёмный туман: дальняя стена и края стола тонут в черноте,
@@ -320,14 +321,14 @@
     /* darkness-first: почти чёрная комната. Свет — один узкий свечной огонёк
        с редким дрожанием: маленький радиус, свет не растекается в стороны и
        прячет несовершенства 3D в тени. Контровой лишь едва отделяет силуэт. */
-    scene.add(new THREE.AmbientLight(0x140f1e, 0.16));
-    var candleL = new THREE.PointLight(0xffb46b, 1.15, 2.8, 2);
+    scene.add(new THREE.AmbientLight(0x140f1e, 0.2));
+    candleL = new THREE.PointLight(0xffb46b, 2.4, 3.1, 2);
     candleL.position.set(-2.1, 1.05, 0.9);
     scene.add(candleL);
-    var candleR = new THREE.PointLight(0xffc98a, 0.5, 1.9, 2);
+    candleR = new THREE.PointLight(0xffc98a, 1.1, 2.2, 2);
     candleR.position.set(1.75, 0.78, 0.35);
     scene.add(candleR);
-    var rim = new THREE.PointLight(0x7a6ab0, 0.14, 5, 2);
+    rim = new THREE.PointLight(0x7a6ab0, 0.16, 5, 2);
     rim.position.set(1.8, 1.6, -2.2);
     scene.add(rim);
 
@@ -427,14 +428,14 @@
     scene.add(glass);
 
     var glowTex = radialTexture('rgba(242,220,168,.5)', 'rgba(242,220,168,0)', 256);
-    var ballGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
-    ballGlow.scale.set(2.6, 2.6, 1);
+    var ballGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ballGlow.scale.set(2.9, 2.9, 1);
     ballGlow.position.set(0, 0.2, 0.85);
     roomGroup.add(ballGlow);
-    glows.push({ sprite: ballGlow, base: 2.6, op: 0.18, ph: 1.3, flicker: 0 });
+    glows.push({ sprite: ballGlow, base: 2.9, op: 0.26, ph: 1.3, flicker: 0 });
 
     var hlTex = radialTexture('rgba(255,246,228,.9)', 'rgba(255,246,228,0)', 128);
-    var hl = new THREE.Sprite(new THREE.SpriteMaterial({ map: hlTex, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending }));
+    var hl = new THREE.Sprite(new THREE.SpriteMaterial({ map: hlTex, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
     hl.scale.set(0.75, 0.75, 1);
     hl.position.set(-0.46, 0.76, 0.74);
     scene.add(hl);
@@ -620,8 +621,8 @@
     var dipE = (flick.dipT0 && t < flick.dipT0 + 0.32) ? Math.sin((t - flick.dipT0) / 0.32 * Math.PI) : 0;
     flick.v += (flick.target - flick.v) * Math.min(1, dt * 5);
     var fl = Math.max(0.3, flick.v - dipE * (flick.dipAmp || 0));
-    candleL.intensity = 1.15 * fl;
-    candleR.intensity = 0.5 * (0.72 + 0.28 * fl);
+    candleL.intensity = 2.4 * fl;
+    candleR.intensity = 1.1 * (0.72 + 0.28 * fl);
 
     var bs = 1 + 0.025 * ss(0, 1, P);
     backdropArr.forEach(function (b) {
