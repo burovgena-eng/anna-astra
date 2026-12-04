@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Preview diorama</title>
+<style>body{margin:0;background:#111;overflow:hidden}canvas{display:block}</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="js/meshopt_decoder.js"></script>
+<script>
+function whenReady(cb){
+  var tries = 0;
+  (function poll(){
+    tries++;
+    if (window.MeshoptDecoder && THREE.GLTFLoader) {
+      cb(window.MeshoptDecoder);
+    } else if (tries < 150) { setTimeout(poll, 100); }
+    else { console.error('MeshoptDecoder never arrived'); cb(null); }
+  })();
+}
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111115);
+var camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.01, 100);
+var renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+var l = new THREE.DirectionalLight(0xffffff, 1.2); l.position.set(2,3,4); scene.add(l);
+
+var box = new THREE.Box3();
+whenReady(function(dec){
+  var loader = new THREE.GLTFLoader();
+  if (dec) loader.setMeshoptDecoder(dec);
+  loader.load('assets/models/astra-diorama.glb', function(g){
+  scene.add(g.scene);
+  box.setFromObject(g.scene);
+  var c = box.getCenter(new THREE.Vector3());
+  var s = box.getSize(new THREE.Vector3());
+  console.info('BBOX min', box.min.toArray(), 'max', box.max.toArray(), 'size', s.toArray());
+  document.title = 'size ' + s.x.toFixed(2) + ' ' + s.y.toFixed(2) + ' ' + s.z.toFixed(2);
+  camera.position.set(c.x + s.x*1.2, c.y + s.y*1.4, c.z + s.z*1.8);
+  camera.lookAt(c);
+  window.__center = c; window.__size = s;
+}, function(p){ console.info('progress', (p.loaded/1048576).toFixed(1)+'MB'); }, function(e){ console.error('ERR', e); });
+});
+
+window.addEventListener('keydown', function(e){
+  var c = window.__center || new THREE.Vector3();
+  var d = 0.5;
+  if (e.key === 'ArrowUp') camera.position.y += d;
+  if (e.key === 'ArrowDown') camera.position.y -= d;
+  if (e.key === 'ArrowLeft') camera.position.x -= d;
+  if (e.key === 'ArrowRight') camera.position.x += d;
+  if (e.key === 'w') camera.position.z -= d;
+  if (e.key === 's') camera.position.z += d;
+  camera.lookAt(c);
+  console.info('cam', camera.position.toArray().map(function(v){return v.toFixed(2)}).join(','));
+});
+function loop(){ requestAnimationFrame(loop); renderer.render(scene, camera); }
+loop();
+</script>
+</body>
+</html>

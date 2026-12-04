@@ -1,0 +1,796 @@
+     1→// Anna Astra — сцена «Погружение» на движке Dioramas.
+     2→// Реалистичная комната: деревянный пол, оштукатуренные стены, окно с лунным
+     3→// лучом (raymarched volumetric), свечи с живым пламенем, объёмный fbm-туман,
+     4→// пыль в луче света. Volumetric — порт src/core/volumetric.js из Dioramas (MIT).
+     5→import * as THREE from 'three';
+     6→import { Effect, EffectAttribute, BlendFunction } from 'postprocessing';
+     7→import { Engine, studioEnvironment, normalize, prepModel, smooth } from './engine.js?v=8';
+     8→import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+     9→
+    10→const MOBILE = innerWidth < 760;
+    11→window.__astraStatus?.push('✓ three 0.186 загружен');
+    12→
+    13→/* ---- космос внутри шара ---- */
+    14→const COSMOS_VERT = 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }';
+    15→const COSMOS_FRAG = [
+    16→  'varying vec3 vDir;',
+    17→  'uniform float uTime; uniform float uOpacity; uniform float uVivid;',
+    18→  'float hash(vec3 p){ p = fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }',
+    19→  'float noise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);',
+    20→  '  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x), mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x), f.y),',
+    21→  '             mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x), mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x), f.y), f.z); }',
+    22→  'float fbm(vec3 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*noise(p); p*=2.03; a*=0.5; } return v; }',
+    23→  'void main(){',
+    24→  '  vec3 d = normalize(vDir);',
+    25→  '  float n = fbm(d*2.6 + vec3(0.0, uTime*0.02, 0.0));',
+    26→  '  float n2 = fbm(d*5.2 - vec3(uTime*0.014, 0.0, 0.0));',
+    27→  '  vec3 col = mix(vec3(0.03,0.02,0.08), vec3(0.30,0.23,0.52), smoothstep(0.32,0.85,n));',
+    28→  '  col = mix(col, vec3(0.82,0.66,0.36), smoothstep(0.70,0.95,n2)*0.5);',
+    29→  '  vec3 g = d*240.0;',
+    30→  '  float s = step(0.9972, hash(floor(g)));',
+    31→  '  float tw = 0.8 + 0.2*sin(uTime*1.2 + hash(floor(g)+7.0)*40.0);',
+    32→  '  col += s*tw*vec3(0.92,0.87,0.72);',
+    33→  '  gl_FragColor = vec4(col*uVivid, uOpacity);',
+    34→  '}'
+    35→].join('\n');
+    36→
+    37→function radialTexture(inner, outer, size = 256) {
+    38→  const c = document.createElement('canvas'); c.width = c.height = size;
+    39→  const x = c.getContext('2d');
+    40→  const g = x.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
+    41→  g.addColorStop(0, inner); g.addColorStop(1, outer);
+    42→  x.fillStyle = g; x.fillRect(0, 0, size, size);
+    43→  return new THREE.CanvasTexture(c);
+    44→}
+    45→
+    46→function woodTexture() {
+    47→  const S = 1024;
+    48→  const c = document.createElement('canvas'); c.width = c.height = S;
+    49→  const x = c.getContext('2d');
+    50→  x.fillStyle = '#3a2a18'; x.fillRect(0, 0, S, S);
+    51→  for (let i = 0; i < 260; i++) {
+    52→    const y = Math.random() * S;
+    53→    x.strokeStyle = Math.random() > 0.5
+    54→      ? 'rgba(160,118,70,' + (0.06 + Math.random() * 0.12) + ')'
+    55→      : 'rgba(16,10,5,' + (0.06 + Math.random() * 0.12) + ')';
+    56→    x.lineWidth = 2 + Math.random() * 9;
+    57→    x.beginPath();
+    58→    x.moveTo(0, y);
+    59→    for (let px = 0; px <= S; px += 64) x.lineTo(px, y + Math.sin(px * 0.01 + i) * 6);
+    60→    x.stroke();
+    61→  }
+    62→  for (let i = 0; i < 6; i++) { x.fillStyle = 'rgba(10,6,3,.5)'; x.fillRect(i * S / 6, 0, 2, S); }
+    63→  for (let i = 0; i < 900; i++) {
+    64→    x.fillStyle = 'rgba(200,155,100,' + (Math.random() * 0.06) + ')';
+    65→    x.fillRect(Math.random() * S, Math.random() * S, 1.5, 1.5);
+    66→  }
+    67→  const t = new THREE.CanvasTexture(c);
+    68→  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+    69→  t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+    70→  return t;
+    71→}
+    72→
+    73→function plasterTexture(base, blotch) {
+    74→  const S = 1024;
+    75→  const c = document.createElement('canvas'); c.width = c.height = S;
+    76→  const x = c.getContext('2d');
+    77→  x.fillStyle = base; x.fillRect(0, 0, S, S);
+    78→  for (let i = 0; i < 70; i++) {
+    79→    const bx = Math.random() * S, by = Math.random() * S, br = 40 + Math.random() * 180;
+    80→    const g = x.createRadialGradient(bx, by, 0, bx, by, br);
+    81→    g.addColorStop(0, blotch + (0.10 + Math.random() * 0.14) + ')');
+    82→    g.addColorStop(1, blotch + '0)');
+    83→    x.fillStyle = g;
+    84→    x.fillRect(bx - br, by - br, br * 2, br * 2);
+    85→  }
+    86→  for (let i = 0; i < 1400; i++) {
+    87→    x.fillStyle = 'rgba(215,205,235,' + (Math.random() * 0.05) + ')';
+    88→    x.fillRect(Math.random() * S, Math.random() * S, 1.4, 1.4);
+    89→  }
+    90→  const t = new THREE.CanvasTexture(c);
+    91→  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1.4);
+    92→  t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+    93→  return t;
+    94→}
+    95→
+    96→function velvetTexture() {
+    97→  const S = 512;
+    98→  const c = document.createElement('canvas'); c.width = c.height = S;
+    99→  const x = c.getContext('2d');
+   100→  x.fillStyle = '#2a1a42'; x.fillRect(0, 0, S, S);
+   101→  for (let i = 0; i < 50; i++) {
+   102→    const bx = Math.random() * S, by = Math.random() * S, br = 30 + Math.random() * 90;
+   103→    const g = x.createRadialGradient(bx, by, 0, bx, by, br);
+   104→    g.addColorStop(0, 'rgba(100,64,160,' + (0.12 + Math.random() * 0.12) + ')');
+   105→    g.addColorStop(1, 'rgba(100,64,160,0)');
+   106→    x.fillStyle = g; x.fillRect(bx - br, by - br, br * 2, br * 2);
+   107→  }
+   108→  const t = new THREE.CanvasTexture(c);
+   109→  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+   110→  t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+   111→  return t;
+   112→}
+   113→
+   114→function flameTexture() {
+   115→  const S = 128;
+   116→  const c = document.createElement('canvas'); c.width = c.height = S;
+   117→  const x = c.getContext('2d');
+   118→  const g = x.createRadialGradient(S/2, S*0.62, 4, S/2, S*0.55, S*0.55);
+   119→  g.addColorStop(0, 'rgba(255,240,200,1)');
+   120→  g.addColorStop(0.35, 'rgba(255,180,80,0.9)');
+   121→  g.addColorStop(0.7, 'rgba(255,120,30,0.4)');
+   122→  g.addColorStop(1, 'rgba(255,90,20,0)');
+   123→  x.fillStyle = g;
+   124→  x.beginPath();
+   125→  x.ellipse(S/2, S*0.55, S*0.22, S*0.4, 0, 0, Math.PI*2);
+   126→  x.fill();
+   127→  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+   128→  return t;
+   129→}
+   130→
+   131→function drawOrnamentFrame(x, w, h) {
+   132→  x.strokeStyle = '#C9A96A'; x.lineWidth = 3; x.strokeRect(20, 20, w-40, h-40);
+   133→  x.strokeStyle = 'rgba(201,169,106,.55)'; x.lineWidth = 1.5; x.strokeRect(34, 34, w-68, h-68);
+   134→  x.strokeStyle = '#E9CF9C'; x.lineWidth = 2;
+   135→  [[20,20,1,1],[w-20,20,-1,1],[20,h-20,1,-1],[w-20,h-20,-1,-1]].forEach(k => {
+   136→    x.beginPath(); x.moveTo(k[0]+34*k[2], k[1]); x.lineTo(k[0], k[1]); x.lineTo(k[0], k[1]+34*k[3]); x.stroke();
+   137→  });
+   138→}
+   139→
+   140→function makeCardFaceTexture(idx) {
+   141→  const w = 512, h = 864;
+   142→  const c = document.createElement('canvas'); c.width = w; c.height = h;
+   143→  const x = c.getContext('2d');
+   144→  x.fillStyle = '#131020'; x.fillRect(0, 0, w, h);
+   145→  const vg = x.createRadialGradient(w/2, h/2, 80, w/2, h/2, 520);
+   146→  vg.addColorStop(0, 'rgba(216,183,118,.07)'); vg.addColorStop(1, 'rgba(0,0,0,0)');
+   147→  x.fillStyle = vg; x.fillRect(0, 0, w, h);
+   148→  drawOrnamentFrame(x, w, h);
+   149→  x.strokeStyle = 'rgba(233,207,156,.8)'; x.lineWidth = 2;
+   150→  x.beginPath(); x.arc(w/2, h/2-20, 120, 0, Math.PI*2); x.stroke();
+   151→  x.beginPath(); x.arc(w/2, h/2-20, 104, 0, Math.PI*2); x.stroke();
+   152→  x.save(); x.translate(w/2, h/2-20);
+   153→  x.strokeStyle = '#F2DCA8'; x.fillStyle = '#F2DCA8'; x.lineWidth = 4;
+   154→  if (idx === 0) {
+   155→    x.beginPath(); x.arc(0, 0, 64, -Math.PI/2, Math.PI/2, false);
+   156→    x.arc(-26, 0, 64, Math.PI/2, -Math.PI/2, true);
+   157→    x.closePath(); x.fill();
+   158→  } else if (idx === 1) {
+   159→    x.beginPath(); x.arc(0, 0, 42, 0, Math.PI*2); x.fill();
+   160→    for (let i = 0; i < 12; i++) {
+   161→      const a = i/12*Math.PI*2;
+   162→      x.beginPath(); x.moveTo(Math.cos(a)*56, Math.sin(a)*56); x.lineTo(Math.cos(a)*84, Math.sin(a)*84); x.stroke();
+   163→    }
+   164→  } else if (idx === 2) {
+   165→    x.beginPath();
+   166→    for (let j = 0; j < 4; j++) {
+   167→      const aa = -Math.PI/2 + j*Math.PI/2, a2 = aa + Math.PI/4;
+   168→      x.lineTo(Math.cos(aa)*88, Math.sin(aa)*88); x.lineTo(Math.cos(a2)*20, Math.sin(a2)*20);
+   169→    }
+   170→    x.closePath(); x.fill();
+   171→  } else {
+   172→    x.beginPath(); x.arc(0, 0, 46, 0, Math.PI*2); x.fill();
+   173→    x.beginPath(); x.ellipse(0, 0, 86, 26, -0.35, 0, Math.PI*2); x.stroke();
+   174→  }
+   175→  x.restore();
+   176→  x.fillStyle = '#D8B776';
+   177→  x.font = '500 58px "Cormorant Garamond", Georgia, serif';
+   178→  x.textAlign = 'center'; x.textBaseline = 'middle';
+   179→  x.fillText(['I','II','III','IV'][idx], w/2, h-86);
+   180→  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+   181→  return t;
+   182→}
+   183→
+   184→function makeCardBackTexture() {
+   185→  const w = 512, h = 864;
+   186→  const c = document.createElement('canvas'); c.width = w; c.height = h;
+   187→  const x = c.getContext('2d');
+   188→  x.fillStyle = '#10131f'; x.fillRect(0, 0, w, h);
+   189→  const vg = x.createRadialGradient(w/2, h/2, 60, w/2, h/2, 540);
+   190→  vg.addColorStop(0, 'rgba(216,183,118,.10)'); vg.addColorStop(1, 'rgba(0,0,0,0)');
+   191→  x.fillStyle = vg; x.fillRect(0, 0, w, h);
+   192→  drawOrnamentFrame(x, w, h);
+   193→  const cx = w/2, cy = h/2;
+   194→  x.strokeStyle = 'rgba(233,207,156,.85)'; x.lineWidth = 2;
+   195→  x.beginPath(); x.arc(cx, cy, 150, 0, Math.PI*2); x.stroke();
+   196→  x.beginPath(); x.arc(cx, cy, 110, 0, Math.PI*2); x.stroke();
+   197→  x.lineWidth = 1.2;
+   198→  for (let i = 0; i < 24; i++) {
+   199→    const aa = i/24*Math.PI*2;
+   200→    x.beginPath(); x.moveTo(cx+Math.cos(aa)*110, cy+Math.sin(aa)*110); x.lineTo(cx+Math.cos(aa)*150, cy+Math.sin(aa)*150); x.stroke();
+   201→  }
+   202→  x.fillStyle = 'rgba(233,207,156,.9)';
+   203→  for (let i = 0; i < 8; i++) {
+   204→    const aa = i/8*Math.PI*2, L = i%2 ? 58 : 96;
+   205→    x.beginPath(); x.moveTo(cx, cy);
+   206→    x.lineTo(cx+Math.cos(aa-0.1)*L, cy+Math.sin(aa-0.1)*L);
+   207→    x.lineTo(cx+Math.cos(aa)*L*1.12, cy+Math.sin(aa)*L*1.12);
+   208→    x.lineTo(cx+Math.cos(aa+0.1)*L, cy+Math.sin(aa+0.1)*L);
+   209→    x.closePath(); x.fill();
+   210→  }
+   211→  x.beginPath(); x.arc(cx, cy, 16, 0, Math.PI*2); x.fill();
+   212→  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+   213→  return t;
+   214→}
+   215→
+   216→const RUNES = [
+   217→  [[[.34,.12],[.34,.88]], [[.34,.30],[.68,.14]], [[.34,.52],[.68,.36]]],
+   218→  [[[.30,.12],[.30,.88]], [[.70,.12],[.70,.72],[.30,.88]]],
+   219→  [[[.38,.12],[.38,.88]], [[.38,.32],[.68,.47],[.38,.62]]],
+   220→  [[[.36,.12],[.36,.88]], [[.36,.28],[.68,.44]], [[.36,.48],[.68,.64]]],
+   221→  [[[.34,.12],[.34,.88]], [[.34,.16],[.68,.40],[.34,.60],[.68,.88]]]
+   222→];
+   223→
+   224→function makeRuneTexture(strokes) {
+   225→  const S = 256;
+   226→  const c = document.createElement('canvas'); c.width = c.height = S;
+   227→  const x = c.getContext('2d');
+   228→  const g = x.createRadialGradient(S*0.4, S*0.35, 10, S/2, S/2, S*0.52);
+   229→  g.addColorStop(0, '#3d3550'); g.addColorStop(0.7, '#282238'); g.addColorStop(1, '#191428');
+   230→  x.fillStyle = g;
+   231→  x.beginPath();
+   232→  x.moveTo(46, 20);
+   233→  x.quadraticCurveTo(S/2, 6, S-46, 22);
+   234→  x.quadraticCurveTo(S-14, S/2, S-44, S-22);
+   235→  x.quadraticCurveTo(S/2, S-8, 44, S-24);
+   236→  x.quadraticCurveTo(12, S/2, 46, 20);
+   237→  x.closePath(); x.fill();
+   238→  strokes.forEach(st => {
+   239→    [[2, 3, 'rgba(10,8,16,.8)', 15], [0, 0, '#E6D6AC', 9]].forEach(cfg => {
+   240→      x.strokeStyle = cfg[2]; x.lineWidth = cfg[3]; x.lineCap = 'round'; x.lineJoin = 'round';
+   241→      x.beginPath();
+   242→      st.forEach((p, i) => {
+   243→        const px = p[0]*S + cfg[0], py = p[1]*S + cfg[1];
+   244→        if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+   245→      });
+   246→      x.stroke();
+   247→    });
+   248→  });
+   249→  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+   250→  return t;
+   251→}
+   252→
+   253→/* ---- объёмный свет: порт volumetric.js из Dioramas (MIT) ---- */
+   254→const VOL_FRAG = `
+   255→uniform mat4 uProjInv;
+   256→uniform mat4 uCamWorld;
+   257→uniform vec3 uCamPos;
+   258→uniform int uCount;
+   259→uniform vec3 uLPos[4];
+   260→uniform vec3 uLDir[4];
+   261→uniform vec3 uLCol[4];
+   262→uniform vec2 uLCone[4];
+   263→uniform float uLRange[4];
+   264→uniform float uDensity;
+   265→uniform float uTime;
+   266→uniform float uNoise;
+   267→uniform float uNoiseScale;
+   268→uniform float uMaxDist;
+   269→uniform vec3 uWind;
+   270→uniform float uFloorY;
+   271→float vhash(vec3 p){ p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+   272→float vnoise(vec3 x){
+   273→  vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+   274→  return mix(mix(mix(vhash(i), vhash(i + vec3(1,0,0)), f.x), mix(vhash(i + vec3(0,1,0)), vhash(i + vec3(1,1,0)), f.x), f.y),
+   275→             mix(mix(vhash(i + vec3(0,0,1)), vhash(i + vec3(1,0,1)), f.x), mix(vhash(i + vec3(0,1,1)), vhash(i + vec3(1,1,1)), f.x), f.y), f.z);
+   276→}
+   277→void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+   278→  vec4 clip = vec4(uv * 2. - 1., depth * 2. - 1., 1.);
+   279→  vec4 vp = uProjInv * clip; vp /= vp.w;
+   280→  vec3 wp = (uCamWorld * vec4(vp.xyz, 1.)).xyz;
+   281→  vec3 ro = uCamPos;
+   282→  vec3 rd = wp - ro;
+   283→  float len = min(length(rd), uMaxDist);
+   284→  rd = normalize(rd);
+   285→  const int STEPS = 28;
+   286→  float stepL = len / float(STEPS);
+   287→  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+   288→  vec3 acc = vec3(0.);
+   289→  for (int i = 0; i < STEPS; i++) {
+   290→    float t = (float(i) + jitter) * stepL;
+   291→    vec3 p = ro + rd * t;
+   292→    vec3 q = p * uNoiseScale + uWind * uTime;
+   293→    float n = vnoise(q) * 0.65 + vnoise(q * 2.7 + 7.1) * 0.35;
+   294→    float dens = uDensity * mix(1.0, n * n * 2.4, uNoise) * smoothstep(uFloorY - 0.2, uFloorY + 0.6, p.y);
+   295→    for (int l = 0; l < 4; l++) {
+   296→      if (l >= uCount) break;
+   297→      vec3 dv = p - uLPos[l];
+   298→      float dist = max(length(dv), 1e-3);
+   299→      float c = dot(dv / dist, uLDir[l]);
+   300→      float cone = smoothstep(uLCone[l].x, uLCone[l].y, c);
+   301→      float att = 1.0 / (1.0 + dist * dist * uLRange[l]);
+   302→      acc += uLCol[l] * cone * att * dens * stepL;
+   303→    }
+   304→  }
+   305→  outputColor = vec4(inputColor.rgb + acc, inputColor.a);
+   306→}`;
+   307→
+   308→class VolumetricSpotEffect extends Effect {
+   309→  constructor(camera, { density = 0.12, noise = 0.82, noiseScale = 1.2, maxDist = 26, wind = [0.02, 0.05, 0.01], floorY = -0.85 } = {}) {
+   310→    const vec3s = () => [0, 1, 2, 3].map(() => new THREE.Vector3());
+   311→    super('VolumetricSpotEffect', VOL_FRAG, {
+   312→      attributes: EffectAttribute.DEPTH,
+   313→      blendFunction: BlendFunction.NORMAL,
+   314→      uniforms: new Map([
+   315→        ['uProjInv', new THREE.Uniform(new THREE.Matrix4())],
+   316→        ['uCamWorld', new THREE.Uniform(new THREE.Matrix4())],
+   317→        ['uCamPos', new THREE.Uniform(new THREE.Vector3())],
+   318→        ['uCount', new THREE.Uniform(0)],
+   319→        ['uLPos', new THREE.Uniform(vec3s())],
+   320→        ['uLDir', new THREE.Uniform(vec3s())],
+   321→        ['uLCol', new THREE.Uniform(vec3s())],
+   322→        ['uLCone', new THREE.Uniform([0, 1, 2, 3].map(() => new THREE.Vector2(0.9, 0.95)))],
+   323→        ['uLRange', new THREE.Uniform([0.05, 0.05, 0.05, 0.05])],
+   324→        ['uDensity', new THREE.Uniform(density)],
+   325→        ['uTime', new THREE.Uniform(0)],
+   326→        ['uNoise', new THREE.Uniform(noise)],
+   327→        ['uNoiseScale', new THREE.Uniform(noiseScale)],
+   328→        ['uMaxDist', new THREE.Uniform(maxDist)],
+   329→        ['uWind', new THREE.Uniform(new THREE.Vector3(...wind))],
+   330→        ['uFloorY', new THREE.Uniform(floorY)],
+   331→      ]),
+   332→    });
+   333→    this.camera = camera;
+   334→    this.lights = [];
+   335→    this._p = new THREE.Vector3();
+   336→    this._d = new THREE.Vector3();
+   337→  }
+   338→
+   339→  add(light, { scale = 0.02, range = 0.04, softness = 0.12 } = {}) {
+   340→    this.lights.push({ light, scale, range, softness });
+   341→    return this;
+   342→  }
+   343→
+   344→  update(renderer, inputBuffer, dt) {
+   345→    const u = this.uniforms;
+   346→    const cam = this.camera;
+   347→    u.get('uProjInv').value.copy(cam.projectionMatrixInverse);
+   348→    u.get('uCamWorld').value.copy(cam.matrixWorld);
+   349→    u.get('uCamPos').value.setFromMatrixPosition(cam.matrixWorld);
+   350→    u.get('uTime').value += dt;
+   351→    const n = Math.min(4, this.lights.length);
+   352→    u.get('uCount').value = n;
+   353→    for (let i = 0; i < n; i++) {
+   354→      const it = this.lights[i];
+   355→      it.light.updateMatrixWorld();
+   356→      it.light.target.updateMatrixWorld();
+   357→      this._p.setFromMatrixPosition(it.light.matrixWorld);
+   358→      this._d.setFromMatrixPosition(it.light.target.matrixWorld).sub(this._p).normalize();
+   359→      u.get('uLPos').value[i].copy(this._p);
+   360→      u.get('uLDir').value[i].copy(this._d);
+   361→      const on = it.light.visible ? it.light.intensity * it.scale : 0;
+   362→      u.get('uLCol').value[i].set(it.light.color.r * on, it.light.color.g * on, it.light.color.b * on);
+   363→      const outer = Math.cos(it.light.angle);
+   364→      const inner = Math.cos(it.light.angle * (1 - Math.max(it.light.penumbra, it.softness)));
+   365→      u.get('uLCone').value[i].set(outer, inner);
+   366→      u.get('uLRange').value[i] = it.range;
+   367→    }
+   368→  }
+   369→}
+   370→
+   371→export function createWorld(canvas) {
+   372→  window.__astraStatus?.push('✓ сборка сцены…');
+   373→  let moonSpot, candleSpot;
+   374→
+   375→  const engine = new Engine({
+   376→    canvas, fov: 45, background: 0x050309, exposure: 1.25,
+   377→    shadows: !MOBILE,
+   378→    post: MOBILE
+   379→      ? { ao: false, depthTexture: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8 }, tone: 'agx', vignette: { offset: 0.3, darkness: 0.6 }, noise: 0.04 }
+   380→      : { ao: { intensity: 2.6, aoRadius: 1.4, distanceFalloff: 1.1 }, depthTexture: true,
+   381→          bloom: { intensity: 0.85, luminanceThreshold: 0.8, mipmapBlur: true, radius: 0.7 }, tone: 'agx',
+   382→          vignette: { offset: 0.3, darkness: 0.62 }, noise: 0.05,
+   383→          extra: (camera) => {
+   384→            const vol = new VolumetricSpotEffect(camera, { density: 0.2, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -0.85 });
+   385→            vol.add(moonSpot, { scale: 0.028, range: 0.02, softness: 0.2 });
+   386→            vol.add(candleSpot, { scale: 0.035, range: 0.06, softness: 0.35 });
+   387→            return [vol];
+   388→          } },
+   389→  });
+   390→  const { scene, camera, renderer } = engine;
+   391→
+   392→  scene.environment = studioEnvironment(renderer, {
+   393→    top: 0x191430, bottom: 0x04030a,
+   394→    panels: [
+   395→      { pos: [-6, 2, 3], size: [4, 3], intensity: 2.4, color: 0xffb45e },
+   396→      { pos: [6, 3, -2], size: [3, 5], intensity: 1.4, color: 0x8f7bff },
+   397→    ],
+   398→  });
+   399→  window.__astraStatus?.push('✓ PMREM-свет (студия)');
+   400→  scene.fog = new THREE.FogExp2(0x050309, 0.035);
+   401→  camera.position.set(0, 0.85, 7.2);
+   402→
+   403→  scene.add(new THREE.AmbientLight(0x3a3350, 1.6));
+   404→  const candle = new THREE.PointLight(0xffb45e, 90, 14, 2);
+   405→  candle.position.set(-2.3, 1.0, 1.5);
+   406→  candle.castShadow = !MOBILE;
+   407→  candle.shadow.mapSize.set(1024, 1024);
+   408→  candle.shadow.bias = -0.002;
+   409→  scene.add(candle);
+   410→  const rim = new THREE.PointLight(0x8f7bff, 30, 16, 2);
+   411→  rim.position.set(2.6, 2.2, -2.4);
+   412→  scene.add(rim);
+   413→
+   414→  moonSpot = new THREE.SpotLight(0xaab8ff, 220, 22, 0.22, 0.65, 1.2);
+   415→  moonSpot.position.set(3.4, 4.8, -1.6);
+   416→  moonSpot.target.position.set(0.2, 0.1, 0.3);
+   417→  moonSpot.castShadow = !MOBILE;
+   418→  moonSpot.shadow.mapSize.set(1024, 1024);
+   419→  scene.add(moonSpot, moonSpot.target);
+   420→  candleSpot = new THREE.SpotLight(0xffa64d, 90, 9, 0.6, 0.75, 1.8);
+   421→  candleSpot.position.set(-2.0, 1.6, 1.4);
+   422→  candleSpot.target.position.set(0.3, -0.85, 0.2);
+   423→  scene.add(candleSpot, candleSpot.target);
+   424→
+   425→  /* ---- комната ---- */
+   426→  const room = new THREE.Group();
+   427→  scene.add(room);
+   428→  const roomMats = [];
+   429→  const reg = o => o.traverse(n => {
+   430→    if (!n.isMesh || !n.material) return;
+   431→    (Array.isArray(n.material) ? n.material : [n.material]).forEach(m => {
+   432→      m.transparent = true;
+   433→      m.envMapIntensity = m.envMapIntensity ?? 0.6;
+   434→      roomMats.push({ mat: m, base: m.opacity ?? 1 });
+   435→    });
+   436→  });
+   437→
+   438→  const floor = new THREE.Mesh(
+   439→    new THREE.PlaneGeometry(26, 22),
+   440→    new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.65, metalness: 0.05 })
+   441→  );
+   442→  floor.rotation.x = -Math.PI / 2;
+   443→  floor.position.set(0, -1.135, -2);
+   444→  floor.receiveShadow = true;
+   445→  room.add(floor); reg(floor);
+   446→
+   447→  const wallBack = new THREE.Mesh(
+   448→    new THREE.PlaneGeometry(26, 11),
+   449→    new THREE.MeshStandardMaterial({ map: plasterTexture('#2a2338', 'rgba(90,70,150,'), roughness: 0.95 })
+   450→  );
+   451→  wallBack.position.set(0, 3.2, -8.4);
+   452→  wallBack.receiveShadow = true;
+   453→  room.add(wallBack); reg(wallBack);
+   454→
+   455→  const wallLeft = new THREE.Mesh(
+   456→    new THREE.PlaneGeometry(18, 11),
+   457→    new THREE.MeshStandardMaterial({ map: plasterTexture('#322a4a', 'rgba(110,90,190,'), roughness: 0.95 })
+   458→  );
+   459→  wallLeft.rotation.y = Math.PI / 2;
+   460→  wallLeft.position.set(-9.5, 3.2, -2.8);
+   461→  wallLeft.receiveShadow = true;
+   462→  room.add(wallLeft); reg(wallLeft);
+   463→
+   464→  const win = new THREE.Mesh(
+   465→    new THREE.PlaneGeometry(1.7, 2.3),
+   466→    new THREE.MeshBasicMaterial({ color: 0x9fb4d8, transparent: true, opacity: 0.85 })
+   467→  );
+   468→  win.rotation.y = -Math.PI / 2;
+   469→  win.position.set(7.9, 2.3, -2.6);
+   470→  room.add(win);
+   471→
+   472→  const table = new THREE.Mesh(
+   473→    new THREE.CylinderGeometry(4.4, 4.6, 0.28, 64),
+   474→    new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.55, metalness: 0.08 })
+   475→  );
+   476→  table.position.y = -0.99;
+   477→  table.receiveShadow = true; table.castShadow = true;
+   478→  room.add(table); reg(table);
+   479→
+   480→  const cloth = new THREE.Mesh(
+   481→    new THREE.CircleGeometry(2.7, 64),
+   482→    new THREE.MeshStandardMaterial({ map: velvetTexture(), roughness: 0.85, metalness: 0 })
+   483→  );
+   484→  cloth.rotation.x = -Math.PI / 2;
+   485→  cloth.position.y = -0.845;
+   486→  cloth.receiveShadow = true;
+   487→  room.add(cloth); reg(cloth);
+   488→
+   489→  const waxMat = new THREE.MeshStandardMaterial({ color: 0xd9cdb4, roughness: 0.7 });
+   490→  const flameTex = flameTexture();
+   491→  const flames = [];
+   492→  [[-2.1, 0.9, 0.28], [1.75, 0.35, 0.22]].forEach((d, i) => {
+   493→    const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, d[2], 16), waxMat);
+   494→    wax.position.set(d[0], -0.845 + d[2] / 2, d[1]);
+   495→    wax.castShadow = true;
+   496→    room.add(wax); reg(wax);
+   497→    const fl = new THREE.Sprite(new THREE.SpriteMaterial({
+   498→      map: flameTex, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
+   499→    }));
+   500→    fl.scale.set(0.16, 0.34, 1);
+   501→    fl.position.set(d[0], -0.845 + d[2] + 0.15, d[1]);
+   502→    room.add(fl);
+   503→    flames.push({ sp: fl, ph: i * 2.4 });
+   504→  });
+   505→
+   506→  /* реквизит — группа: скрывается когда появится Meshy-модель */
+   507→  const props = new THREE.Group();
+   508→  room.add(props);
+   509→
+   510→  const stand = new THREE.Mesh(
+   511→    new THREE.CylinderGeometry(0.34, 0.46, 0.14, 32),
+   512→    new THREE.MeshStandardMaterial({ color: 0x8a6a30, metalness: 0.9, roughness: 0.3 })
+   513→  );
+   514→  stand.position.y = -0.865;
+   515→  stand.castShadow = true;
+   516→  props.add(stand); reg(stand);
+   517→
+   518→  const cosmosMat = new THREE.ShaderMaterial({
+   519→    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.5 }, uVivid: { value: 0.7 } },
+   520→    vertexShader: COSMOS_VERT, fragmentShader: COSMOS_FRAG,
+   521→    side: THREE.BackSide, transparent: true, depthWrite: false,
+   522→  });
+   523→  const cosmos = new THREE.Mesh(new THREE.SphereGeometry(0.965, 64, 48), cosmosMat);
+   524→  cosmos.position.set(0, 0.2, 0);
+   525→  scene.add(cosmos);
+   526→
+   527→  const glassMat = MOBILE
+   528→    ? new THREE.MeshPhysicalMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0, clearcoat: 1 })
+   529→    : new THREE.MeshPhysicalMaterial({ transmission: 1, thickness: 1.4, roughness: 0.06, ior: 1.45, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.9, specularIntensity: 0.8 });
+   530→  const glass = new THREE.Mesh(new THREE.SphereGeometry(1.0, 64, 48), glassMat);
+   531→  glass.position.set(0, 0.2, 0);
+   532→  props.add(glass);
+   533→
+   534→  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+   535→    map: radialTexture('rgba(242,220,168,.5)', 'rgba(242,220,168,0)'),
+   536→    transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending,
+   537→  }));
+   538→  halo.scale.set(2.6, 2.6, 1);
+   539→  halo.position.set(0, 0.2, -0.5);
+   540→  props.add(halo);
+   541→
+   542→  const hl = new THREE.Sprite(new THREE.SpriteMaterial({
+   543→    map: radialTexture('rgba(255,246,228,.9)', 'rgba(255,246,228,0)', 128),
+   544→    transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending,
+   545→  }));
+   546→  hl.scale.set(0.6, 0.6, 1);
+   547→  hl.position.set(-0.45, 0.75, 0.72);
+   548→  props.add(hl);
+   549→
+   550→  const cardSideMat = new THREE.MeshStandardMaterial({ color: 0x8a6d3a, roughness: 0.5, metalness: 0.35 });
+   551→  const cardBackMat = new THREE.MeshStandardMaterial({ map: makeCardBackTexture(), roughness: 0.55, metalness: 0.2 });
+   552→  const cardGeo = new THREE.BoxGeometry(0.78, 0.035, 1.3);
+   553→  const faceMat = i => new THREE.MeshStandardMaterial({ map: makeCardFaceTexture(i), roughness: 0.55, metalness: 0.2 });
+   554→  [[-1.75, 0.55, 0.5], [-1.6, 0.66, 0.66, 0.045]].forEach(d => {
+   555→    const m = new THREE.Mesh(cardGeo, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, cardBackMat, faceMat(0)]);
+   556→    m.rotation.x = -Math.PI / 2;
+   557→    m.rotation.z = d[2];
+   558→    m.position.set(d[0], -0.8325 + (d[3] || 0), d[1]);
+   559→    m.castShadow = true; m.receiveShadow = true;
+   560→    props.add(m);
+   561→  });
+   562→  const rFlat = new THREE.Mesh(cardGeo, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, cardBackMat, faceMat(2)]);
+   563→  rFlat.rotation.x = -Math.PI / 2;
+   564→  rFlat.rotation.z = -0.35;
+   565→  rFlat.position.set(1.7, -0.8325, 0.8);
+   566→  rFlat.castShadow = true;
+   567→  props.add(rFlat);
+   568→  const lean = new THREE.Mesh(cardGeo, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, faceMat(1), cardBackMat]);
+   569→  lean.position.set(1.02, -0.24, 0.22);
+   570→  lean.rotation.set(-0.32, -0.5, 0.06);
+   571→  lean.castShadow = true;
+   572→  props.add(lean);
+   573→
+   574→  const stoneSide = new THREE.MeshStandardMaterial({ color: 0x4a4458, roughness: 0.95 });
+   575→  const stoneGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.09, 7);
+   576→  [[-0.9, 1.15, 0.3, 0], [-2.35, -0.3, -0.8, 1], [2.35, -0.15, 1.2, 2], [0.45, 1.6, -0.4, 3], [-1.35, -1.45, 2.0, 4]].forEach(d => {
+   577→    const topMat = new THREE.MeshStandardMaterial({ map: makeRuneTexture(RUNES[d[3]]), roughness: 0.9 });
+   578→    const m = new THREE.Mesh(stoneGeo, [stoneSide, topMat, stoneSide]);
+   579→    m.position.set(d[0], -0.805, d[1]);
+   580→    m.rotation.y = d[2];
+   581→    m.scale.set(1 + Math.random()*0.25, 1, 1 + Math.random()*0.3);
+   582→    m.castShadow = true; m.receiveShadow = true;
+   583→    props.add(m);
+   584→  });
+   585→  reg(props);
+   586→
+   587→  /* ---- ПЫЛЬ ---- */
+   588→  const dustN = MOBILE ? 500 : 1500;
+   589→  const dustGeo = new THREE.BufferGeometry();
+   590→  const dpos = new Float32Array(dustN * 3), dseed = new Float32Array(dustN), dsize = new Float32Array(dustN);
+   591→  for (let i = 0; i < dustN; i++) {
+   592→    dpos[i*3] = (Math.random() * 2 - 1) * 7;
+   593→    dpos[i*3+1] = Math.random() * 3.6 - 0.9;
+   594→    dpos[i*3+2] = -5 + Math.random() * 7.5;
+   595→    dseed[i] = Math.random();
+   596→    dsize[i] = 0.8 + Math.random() * 2.2;
+   597→  }
+   598→  dustGeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+   599→  dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dseed, 1));
+   600→  dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dsize, 1));
+   601→  const beamPos = new THREE.Vector3(3.4, 4.8, -1.6);
+   602→  const beamTarget = new THREE.Vector3(0.2, 0.1, 0.3);
+   603→  const beamDir = beamTarget.clone().sub(beamPos).normalize();
+   604→  const beamLen = beamTarget.clone().sub(beamPos).length();
+   605→  const dustMat = new THREE.ShaderMaterial({
+   606→    uniforms: {
+   607→      uTime: { value: 0 }, uPR: { value: Math.min(devicePixelRatio || 1, 2) },
+   608→      uBeamPos: { value: beamPos }, uBeamDir: { value: beamDir }, uBeamLen: { value: beamLen },
+   609→    },
+   610→    vertexShader: [
+   611→      'attribute float aSeed; attribute float aSize;',
+   612→      'uniform float uTime; uniform float uPR;',
+   613→      'uniform vec3 uBeamPos; uniform vec3 uBeamDir; uniform float uBeamLen;',
+   614→      'varying float vB;',
+   615→      'void main(){',
+   616→      '  vec3 p = position;',
+   617→      '  float s = aSeed * 6.28318;',
+   618→      '  p.x += sin(uTime * 0.10 + s) * 0.4;',
+   619→      '  p.y += sin(uTime * 0.07 + s * 1.7) * 0.3;',
+   620→      '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+   621→      '  gl_Position = projectionMatrix * mv;',
+   622→      '  vec3 pa = p - uBeamPos;',
+   623→      '  float tt = clamp(dot(pa, uBeamDir), 0.0, uBeamLen);',
+   624→      '  float dd = length(pa - uBeamDir * tt);',
+   625→      '  float tw = 0.55 + 0.45 * sin(uTime * (1.5 + fract(aSeed * 13.0) * 2.0) + s);',
+   626→      '  vB = (0.30 + 0.70 * smoothstep(2.4, 0.1, dd)) * tw;',
+   627→      '  gl_PointSize = aSize * uPR * (150.0 / -mv.z);',
+   628→      '}'
+   629→    ].join('\n'),
+   630→    fragmentShader: [
+   631→      'varying float vB;',
+   632→      'void main(){',
+   633→      '  vec2 q = gl_PointCoord - 0.5;',
+   634→      '  float a = smoothstep(0.5, 0.05, length(q)) * vB * 0.7;',
+   635→      '  gl_FragColor = vec4(0.98, 0.93, 0.82, a);',
+   636→      '}'
+   637→    ].join('\n'),
+   638→    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+   639→  });
+   640→  const dust = new THREE.Points(dustGeo, dustMat);
+   641→  scene.add(dust);
+   642→
+   643→  /* ---- ТУМАН (билборды с fbm) ---- */
+   644→  const fogShader = (alpha) => new THREE.ShaderMaterial({
+   645→    uniforms: { uTime: { value: 0 }, uAlpha: { value: alpha } },
+   646→    transparent: true, depthWrite: false,
+   647→    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+   648→    fragmentShader: [
+   649→      'varying vec2 vUv;',
+   650→      'uniform float uTime; uniform float uAlpha;',
+   651→      'float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+   652→      'float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);',
+   653→      '  return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }',
+   654→      'float fbm2(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*n2(p); p*=2.1; a*=0.5; } return v; }',
+   655→      'void main(){',
+   656→      '  vec2 uv = vUv;',
+   657→      '  float n = fbm2(uv * 3.2 + vec2(uTime * 0.03, -uTime * 0.012));',
+   658→      '  n = n * 0.7 + fbm2(uv * 6.5 - vec2(uTime * 0.02, 0.0)) * 0.3;',
+   659→      '  float edge = smoothstep(0.0, 0.28, uv.x) * smoothstep(1.0, 0.72, uv.x) * smoothstep(0.0, 0.32, uv.y) * smoothstep(1.0, 0.68, uv.y);',
+   660→      '  float a = n * uAlpha * edge;',
+   661→      '  vec3 col = mix(vec3(0.62, 0.58, 0.78), vec3(0.85, 0.78, 0.62), n);',
+   662→      '  gl_FragColor = vec4(col, a);',
+   663→      '}'
+   664→    ].join('\n'),
+   665→  });
+   666→  const fogBillboards = [];
+   667→  [[-1.2, 0.1, -2.4, 10, 4.4, 0.2], [1.4, -0.05, -3.8, 12, 5, 0.18], [0.2, -0.3, -5.4, 14, 5.5, 0.16]].forEach(d => {
+   668→    const m = new THREE.Mesh(new THREE.PlaneGeometry(d[3], d[4]), fogShader(d[5]));
+   669→    m.position.set(d[0], d[1], d[2]);
+   670→    scene.add(m);
+   671→    fogBillboards.push({ mesh: m });
+   672→  });
+   673→
+   674→  /* ---- PBR-модели ---- */
+   675→  const gltfLoader = new GLTFLoader();
+   676→  const MODELS = [
+   677→    { name: 'astrolabe', local: 'assets/models/astrolabe.glb',
+   678→      remote: 'https://raw.githubusercontent.com/blendi-remade/dioramas/main/public/models/reliquary/astrolabe.glb',
+   679→      pos: [-2.3, -0.85, 0.5], size: 1.0, rotY: 0.4, layFlat: true },
+   680→    { name: 'quartz', local: 'assets/models/quartz.glb',
+   681→      remote: 'https://raw.githubusercontent.com/blendi-remade/dioramas/main/public/models/lithos/quartz.glb',
+   682→      pos: [2.5, -0.85, 0.9], size: 0.85, rotY: -0.4, layFlat: true },
+   683→    { name: 'meshy-set', local: 'assets/models/model.glb',
+   684→      pos: [0.25, -0.85, 0.45], size: 3.0, rotY: -0.45, replace: true },
+   685→  ];
+   686→  function tryModel(cfg, url, onFail) {
+   687→    gltfLoader.load(url, gltf => {
+   688→      try {
+   689→        const obj = gltf.scene;
+   690→        if (cfg.layFlat) {
+   691→          normalize(obj, cfg.size, { ground: false, axis: 'max' });
+   692→          const wrap = new THREE.Group();
+   693→          wrap.add(obj);
+   694→          wrap.rotation.x = -Math.PI / 2;
+   695→          wrap.rotation.z = cfg.rotY;
+   696→          const box = new THREE.Box3().setFromObject(wrap);
+   697→          const c = box.getCenter(new THREE.Vector3());
+   698→          wrap.position.set(cfg.pos[0] - c.x, -0.85 - box.min.y, cfg.pos[2] - c.z);
+   699→          room.add(wrap); reg(wrap);
+   700→        } else {
+   701→          normalize(obj, cfg.size, { ground: true, axis: 'max' });
+   702→          obj.rotation.y = cfg.rotY;
+   703→          obj.position.set(cfg.pos[0], -0.85, cfg.pos[2]);
+   704→          room.add(obj);
+   705→        }
+   706→        prepModel(obj, renderer, { cast: true, receive: true, env: 1 });
+   707→        if (cfg.replace) {
+   708→          props.visible = false;
+   709→          table.visible = false;
+   710→          window.__astraStatus?.push('✓ модель Meshy заменила процедурный реквизит');
+   711→        }
+   712→        window.__astraStatus?.push('✓ модель: ' + cfg.name + (url.indexOf('assets') === 0 ? ' (локально)' : ' (Dioramas)'));
+   713→      } catch (e) { console.warn('[Astra] модель не размещена:', cfg.name, e); }
+   714→    }, undefined, () => { if (onFail) onFail(); });
+   715→  }
+   716→  function loadModels() {
+   717→    MODELS.forEach(cfg => tryModel(cfg, cfg.local, () => {
+   718→      if (cfg.remote) tryModel(cfg, cfg.remote, null);
+   719→      else window.__astraStatus?.push('… жду assets/models/model.glb (ваша Meshy-модель)');
+   720→    }));
+   721→  }
+   722→  import('https://unpkg.com/meshoptimizer@0.20.0/meshopt_decoder.module.js')
+   723→    .then(m => { gltfLoader.setMeshoptDecoder(m.MeshoptDecoder || m.default); })
+   724→    .catch(() => {})
+   725→    .finally(loadModels);
+   726→
+   727→  /* ---- прогресс скролла ---- */
+   728→  let P = 0;
+   729→  const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+   730→  if (matchMedia('(pointer: fine)').matches) {
+   731→    addEventListener('pointermove', e => {
+   732→      mouse.tx = (e.clientX / innerWidth - 0.5) * 2;
+   733→      mouse.ty = (e.clientY / innerHeight - 0.5) * 2;
+   734→    }, { passive: true });
+   735→  }
+   736→
+   737→  function camAt(p) {
+   738→    const startZ = MOBILE ? 8.0 : 7.2;
+   739→    let z, y;
+   740→    if (p < 0.45) {
+   741→      const t = smooth(0, 1, p / 0.45);
+   742→      z = startZ - (startZ - 2.4) * t;
+   743→      y = 0.85 - (0.85 - 0.22) * t;
+   744→    } else if (p < 0.78) {
+   745→      const t2 = smooth(0, 1, (p - 0.45) / 0.33);
+   746→      z = 2.4 - (2.4 - 1.05) * t2;
+   747→      y = 0.22 - (0.22 - 0.14) * t2;
+   748→    } else {
+   749→      const t3 = smooth(0, 1, (p - 0.78) / 0.22);
+   750→      z = 1.05 - (1.05 - 0.34) * t3;
+   751→      y = 0.14 - (0.14 - 0.1) * t3;
+   752→    }
+   753→    return { x: Math.sin(p * Math.PI) * -0.22, y, z };
+   754→  }
+   755→
+   756→  engine.onTick((dt, t) => {
+   757→    cosmosMat.uniforms.uTime.value = t;
+   758→    cosmos.rotation.y = t * 0.02;
+   759→    dustMat.uniforms.uTime.value = t;
+   760→    fogBillboards.forEach(b => { b.mesh.material.uniforms.uTime.value = t; });
+   761→
+   762→    const rf = 1 - smooth(0.58, 0.8, P);
+   763→    room.visible = rf > 0.02;
+   764→    roomMats.forEach(m => { m.mat.opacity = m.base * rf; });
+   765→
+   766→    glass.visible = P < 0.64;
+   767→    cosmosMat.uniforms.uOpacity.value = 0.5 + 0.5 * smooth(0.05, 0.5, P);
+   768→    cosmosMat.uniforms.uVivid.value = 0.7 + 0.3 * smooth(0.25, 0.75, P);
+   769→
+   770→    const c = camAt(P);
+   771→    const amp = 0.4 * (1 - smooth(0, 0.45, P));
+   772→    mouse.x += (mouse.tx - mouse.x) * 0.05;
+   773→    mouse.y += (mouse.ty - mouse.y) * 0.05;
+   774→    camera.position.set(c.x + mouse.x * amp, c.y - mouse.y * amp * 0.6 + Math.sin(t * 0.5) * 0.02, c.z);
+   775→    camera.lookAt(0, 0.16, 0);
+   776→    camera.fov = 45 + 10 * smooth(0.45, 0.8, P);
+   777→    camera.updateProjectionMatrix();
+   778→
+   779→    fogBillboards.forEach(b => {
+   780→      b.mesh.rotation.y = Math.atan2(camera.position.x - b.mesh.position.x, camera.position.z - b.mesh.position.z);
+   781→    });
+   782→
+   783→    flames.forEach(f => {
+   784→      f.sp.scale.set(0.14 + 0.03 * Math.sin(t * 13 + f.ph), 0.32 + 0.06 * Math.sin(t * 17 + f.ph + 1), 1);
+   785→      f.sp.material.opacity = 0.8 + 0.2 * Math.sin(t * 21 + f.ph);
+   786→    });
+   787→    candle.intensity = 90 * (0.92 + 0.06 * Math.sin(t * 11) + 0.03 * Math.sin(t * 23));
+   788→    candle.position.y = 1.0 + Math.sin(t * 3) * 0.02;
+   789→  });
+   790→
+   791→  engine.start();
+   792→  window.__astraStatus?.push('✓ сцена собрана и запущена');
+   793→  console.info('[Astra] движок Dioramas: N8AO + bloom + AgX + volumetric + пыль + туман');
+   794→  return { setProgress(p) { P = p; } };
+   795→}
+   796→

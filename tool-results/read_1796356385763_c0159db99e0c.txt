@@ -1,0 +1,706 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useRef, useState } from 'react';
+     4→import type { AstraWorld } from '@/lib/astra/engine';
+     5→import SceneCanvas from '@/components/astra/SceneCanvas';
+     6→import './astra.css';
+     7→
+     8→const REDUCED = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+     9→
+    10→function smoothstep(a: number, b: number, v: number) {
+    11→  let t = (v - a) / (b - a);
+    12→  t = Math.max(0, Math.min(1, t));
+    13→  return t * t * (3 - 2 * t);
+    14→}
+    15→
+    16→const CARDS = [
+    17→  {
+    18→    num: 'I',
+    19→    title: 'Натальная карта',
+    20→    desc: 'Характер, циклы и периоды роста — от рождения до ближайших лет.',
+    21→    service: 'natal',
+    22→    icon: (
+    23→      <svg className="tc-ico" viewBox="0 0 40 40" aria-hidden="true">
+    24→        <g fill="none" stroke="currentColor" strokeWidth="1.2">
+    25→          <circle cx="20" cy="20" r="7" />
+    26→          <ellipse cx="20" cy="20" rx="16" ry="5.5" transform="rotate(-18 20 20)" />
+    27→        </g>
+    28→        <circle cx="20" cy="20" r="1.8" fill="currentColor" />
+    29→      </svg>
+    30→    ),
+    31→    includes: ['Сессия 60–90 минут', 'Запись и конспект с датами', 'Две недели поддержки'],
+    32→  },
+    33→  {
+    34→    num: 'II',
+    35→    title: 'Таро-расклад',
+    36→    desc: 'Ситуация сейчас: что происходит, что мешает, куда ведёт каждый вариант.',
+    37→    service: 'tarot',
+    38→    icon: (
+    39→      <svg className="tc-ico" viewBox="0 0 40 40" aria-hidden="true">
+    40→        <g fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
+    41→          <circle cx="20" cy="20" r="6.5" />
+    42→          <path d="M20 5v4M20 31v4M5 20h4M31 20h4M9.2 9.2l2.8 2.8M28 28l2.8 2.8M30.8 9.2L28 12M12 28l-2.8 2.8" />
+    43→        </g>
+    44→      </svg>
+    45→    ),
+    46→    includes: ['Расклад под ваш вопрос', 'Сессия 45–60 минут', 'Рекомендации по шагам'],
+    47→  },
+    48→  {
+    49→    num: 'III',
+    50→    title: 'Рунический запрос',
+    51→    desc: 'Короткий честный ориентир: сделать, подождать или выбрать другой путь.',
+    52→    service: 'runes',
+    53→    icon: (
+    54→      <svg className="tc-ico" viewBox="0 0 40 40" aria-hidden="true">
+    55→        <path d="M24 5L14 14l11 7-10 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    56→      </svg>
+    57→    ),
+    58→    includes: ['1–2 точных вопроса', 'Сессия 30–45 минут', 'Практические шаги'],
+    59→  },
+    60→  {
+    61→    num: 'IV',
+    62→    title: 'Комплексная сессия',
+    63→    desc: 'Астрология задаёт контекст, таро и руны отвечают на острый запрос.',
+    64→    service: 'combo',
+    65→    icon: (
+    66→      <svg className="tc-ico" viewBox="0 0 40 40" aria-hidden="true">
+    67→        <path d="M20 4C21 15 25 19 36 20 25 21 21 25 20 36 19 25 15 21 4 20 15 19 19 15 20 4Z" fill="none" stroke="currentColor" strokeWidth="1.2" />
+    68→      </svg>
+    69→    ),
+    70→    includes: ['Сессия около 2 часов', 'Полный разбор и план', 'Приоритетная запись'],
+    71→  },
+    72→];
+    73→
+    74→const SERVICES: Array<{ id: string; label: string }> = [
+    75→  { id: 'natal', label: 'Натальная карта' },
+    76→  { id: 'tarot', label: 'Таро' },
+    77→  { id: 'runes', label: 'Руны' },
+    78→  { id: 'combo', label: 'Комплексная' },
+    79→];
+    80→
+    81→const FAQS = [
+    82→  {
+    83→    q: 'Нужно ли точное время рождения?',
+    84→    a: 'Для натальной карты — желательно с точностью до 15 минут. Если время неизвестно — работаем по солнечной карте или делаем ректификацию по ярким событиям жизни.',
+    85→  },
+    86→  {
+    87→    q: 'Это предсказание или психология?',
+    88→    a: 'Звёзды склоняют, а не обязывают. Я показываю варианты, вероятности и причины — решение всегда остаётся за вами.',
+    89→  },
+    90→  {
+    91→    q: 'Как проходит онлайн-сессия?',
+    92→    a: 'Видеозвонок 60–90 минут. Нужны только интернет и час тишины. После сессии — запись и конспект с ключевыми датами.',
+    93→  },
+    94→];
+    95→
+    96→export default function Home() {
+    97→  /* ---------- refs ---------- */
+    98→  const worldRef = useRef<AstraWorld | null>(null);
+    99→  const navRef = useRef<HTMLElement>(null);
+   100→  const heroUIRef = useRef<HTMLDivElement>(null);
+   101→  const hintRef = useRef<HTMLDivElement>(null);
+   102→  const dimRef = useRef<HTMLDivElement>(null);
+   103→  const yearRef = useRef<HTMLSpanElement>(null);
+   104→  const preNumRef = useRef<HTMLDivElement>(null);
+   105→
+   106→  /* ---------- state ---------- */
+   107→  const [menuOpen, setMenuOpen] = useState(false);
+   108→  const [openFaq, setOpenFaq] = useState(-1);
+   109→  const [service, setService] = useState('');
+   110→  const [consent, setConsent] = useState(false);
+   111→  const [invalid, setInvalid] = useState({ name: false, contact: false, service: false, consent: false });
+   112→  const [formError, setFormError] = useState('');
+   113→  const [sending, setSending] = useState(false);
+   114→  const [showSuccess, setShowSuccess] = useState(false);
+   115→  const [preDone, setPreDone] = useState(false);
+   116→  const [preGone, setPreGone] = useState(false);
+   117→  const [debug, setDebug] = useState(false);
+   118→  const [debugLines, setDebugLines] = useState<string[]>([]);
+   119→  const [dateMin, setDateMin] = useState('');
+   120→
+   121→  const finishedRef = useRef(false);
+   122→  const worldReadyRef = useRef(false);
+   123→  const minTimeRef = useRef(false);
+   124→
+   125→  /* ---------- глобальные эффекты ---------- */
+   126→  useEffect(() => {
+   127→    document.documentElement.classList.add('js');
+   128→    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+   129→    scrollTo(0, 0);
+   130→    if (yearRef.current) yearRef.current.textContent = String(new Date().getFullYear());
+   131→    setDateMin(new Date().toISOString().slice(0, 10));
+   132→    setDebug(new URLSearchParams(location.search).has('debug'));
+   133→  }, []);
+   134→
+   135→  /* ---------- сцена + прелоадер ---------- */
+   136→  const finishPreloader = () => {
+   137→    if (finishedRef.current) return;
+   138→    finishedRef.current = true;
+   139→    setPreDone(true);
+   140→    document.body.classList.add('loaded');
+   141→    window.setTimeout(() => setPreGone(true), 700);
+   142→  };
+   143→
+   144→  useEffect(() => {
+   145→    // минимальное время показа (или мгновенно при reduced motion)
+   146→    if (REDUCED) {
+   147→      minTimeRef.current = true;
+   148→      finishPreloader();
+   149→      return;
+   150→    }
+   151→    const t0 = performance.now();
+   152→    let raf = 0;
+   153→    const tick = (now: number) => {
+   154→      const p = Math.min(1, (now - t0) / 1100);
+   155→      if (preNumRef.current) preNumRef.current.textContent = String(Math.round(p * 100));
+   156→      if (p < 1) raf = requestAnimationFrame(tick);
+   157→      else {
+   158→        minTimeRef.current = true;
+   159→        if (worldReadyRef.current) finishPreloader();
+   160→      }
+   161→    };
+   162→    raf = requestAnimationFrame(tick);
+   163→    const guard = window.setTimeout(() => finishPreloader(), 6000);
+   164→    return () => { cancelAnimationFrame(raf); window.clearTimeout(guard); };
+   165→  }, []);
+   166→
+   167→  const onWorldReady = () => {
+   168→    worldReadyRef.current = true;
+   169→    if (minTimeRef.current || REDUCED) finishPreloader();
+   170→  };
+   171→
+   172→  /* ---------- скролл-погружение ---------- */
+   173→  useEffect(() => {
+   174→    const onScroll = () => {
+   175→      const y = scrollY;
+   176→      if (navRef.current) navRef.current.classList.toggle('scrolled', y > 40);
+   177→      const p = Math.max(0, Math.min(1, y / (2.6 * innerHeight)));
+   178→      worldRef.current?.setProgress(p);
+   179→      if (heroUIRef.current) {
+   180→        heroUIRef.current.style.opacity = String(Math.max(0, 1 - p / 0.22));
+   181→        heroUIRef.current.style.transform = 'translateY(' + (-p * 90) + 'px)';
+   182→      }
+   183→      if (hintRef.current) hintRef.current.style.opacity = String(Math.max(0, 1 - p / 0.1));
+   184→      if (dimRef.current) dimRef.current.style.opacity = String(smoothstep(0.78, 1, p) * 0.55);
+   185→    };
+   186→    addEventListener('scroll', onScroll, { passive: true });
+   187→    onScroll();
+   188→    return () => removeEventListener('scroll', onScroll);
+   189→  }, []);
+   190→
+   191→  /* ---------- плавные якоря + закрытие меню ---------- */
+   192→  useEffect(() => {
+   193→    const handler = (e: Event) => {
+   194→      const a = (e.currentTarget as HTMLAnchorElement);
+   195→      const id = a.getAttribute('href');
+   196→      if (!id || id.length <= 1) return;
+   197→      const el = document.querySelector(id);
+   198→      if (el) {
+   199→        e.preventDefault();
+   200→        setMenuOpen(false);
+   201→        el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+   202→      }
+   203→    };
+   204→    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'));
+   205→    links.forEach(a => a.addEventListener('click', handler));
+   206→    return () => links.forEach(a => a.removeEventListener('click', handler));
+   207→  }, []);
+   208→
+   209→  useEffect(() => {
+   210→    document.body.classList.toggle('menu-open', menuOpen);
+   211→  }, [menuOpen]);
+   212→
+   213→  /* ---------- reveal ---------- */
+   214→  useEffect(() => {
+   215→    if (!('IntersectionObserver' in window) || REDUCED) {
+   216→      document.querySelectorAll('[data-reveal]').forEach(el => el.classList.add('in'));
+   217→      return;
+   218→    }
+   219→    const io = new IntersectionObserver(entries => {
+   220→      entries.forEach(en => {
+   221→        if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+   222→      });
+   223→    }, { threshold: 0.12 });
+   224→    document.querySelectorAll('[data-reveal]').forEach(el => io.observe(el));
+   225→    return () => io.disconnect();
+   226→  }, []);
+   227→
+   228→  /* ---------- курсор ---------- */
+   229→  useEffect(() => {
+   230→    const FINE = matchMedia('(pointer: fine)').matches;
+   231→    if (!FINE || REDUCED) return;
+   232→    const dot = document.querySelector<HTMLElement>('.cursor-dot');
+   233→    const ring = document.querySelector<HTMLElement>('.cursor-ring');
+   234→    const label = document.querySelector<HTMLElement>('.cursor-label');
+   235→    if (!dot || !ring) return;
+   236→    document.body.classList.add('has-cursor');
+   237→    let cx = -100, cy = -100, rx = -100, ry = -100;
+   238→    const onMove = (e: MouseEvent) => { cx = e.clientX; cy = e.clientY; };
+   239→    const onLeave = () => { dot.style.opacity = '0'; ring.style.opacity = '0'; };
+   240→    const onEnter = () => { dot.style.opacity = '1'; ring.style.opacity = '1'; };
+   241→    addEventListener('mousemove', onMove);
+   242→    document.addEventListener('mouseleave', onLeave);
+   243→    document.addEventListener('mouseenter', onEnter);
+   244→    let raf = 0;
+   245→    const loop = () => {
+   246→      rx += (cx - rx) * 0.16; ry += (cy - ry) * 0.16;
+   247→      dot.style.transform = `translate(${cx}px,${cy}px)`;
+   248→      ring.style.transform = `translate(${rx}px,${ry}px)`;
+   249→      raf = requestAnimationFrame(loop);
+   250→    };
+   251→    raf = requestAnimationFrame(loop);
+   252→    const hosts = Array.from(document.querySelectorAll<HTMLElement>('a, button, .tcard, input, textarea, label'));
+   253→    const onH = (el: HTMLElement, enter: boolean) => () => {
+   254→      ring.classList.toggle('is-active', enter);
+   255→      const h = el.closest('[data-cursor]');
+   256→      if (label) label.textContent = enter && h ? h.getAttribute('data-cursor') || '' : '';
+   257→    };
+   258→    const unsubs: Array<() => void> = [];
+   259→    hosts.forEach(el => {
+   260→      const en = onH(el, true), le = onH(el, false);
+   261→      el.addEventListener('mouseenter', en);
+   262→      el.addEventListener('mouseleave', le);
+   263→      unsubs.push(() => { el.removeEventListener('mouseenter', en); el.removeEventListener('mouseleave', le); });
+   264→    });
+   265→    return () => {
+   266→      cancelAnimationFrame(raf);
+   267→      removeEventListener('mousemove', onMove);
+   268→      document.removeEventListener('mouseleave', onLeave);
+   269→      document.removeEventListener('mouseenter', onEnter);
+   270→      document.body.classList.remove('has-cursor');
+   271→      unsubs.forEach(u => u());
+   272→    };
+   273→  }, []);
+   274→
+   275→  /* ---------- магнитные кнопки ---------- */
+   276→  useEffect(() => {
+   277→    const FINE = matchMedia('(pointer: fine)').matches;
+   278→    if (!FINE || REDUCED) return;
+   279→    const mags = Array.from(document.querySelectorAll<HTMLElement>('.magnetic'));
+   280→    const subs: Array<() => void> = [];
+   281→    mags.forEach(el => {
+   282→      const mv = (e: MouseEvent) => {
+   283→        const r = el.getBoundingClientRect();
+   284→        el.style.transform = `translate(${(e.clientX - (r.left + r.width / 2)) * 0.22}px,${(e.clientY - (r.top + r.height / 2)) * 0.3}px)`;
+   285→      };
+   286→      const lv = () => { el.style.transform = 'translate(0,0)'; };
+   287→      el.addEventListener('mousemove', mv);
+   288→      el.addEventListener('mouseleave', lv);
+   289→      subs.push(() => { el.removeEventListener('mousemove', mv); el.removeEventListener('mouseleave', lv); });
+   290→    });
+   291→    return () => subs.forEach(u => u());
+   292→  }, []);
+   293→
+   294→  /* ---------- таро-карты: наклон ---------- */
+   295→  const tiltCard = (e: React.MouseEvent<HTMLElement>, inner: HTMLElement | null, flipped: boolean) => {
+   296→    if (!inner || flipped || REDUCED || !matchMedia('(pointer: fine)').matches) return;
+   297→    const r = e.currentTarget.getBoundingClientRect();
+   298→    inner.style.setProperty('--rx', (((e.clientY - r.top) / r.height - 0.5) * -9 + 'deg'));
+   299→    inner.style.setProperty('--ry', (((e.clientX - r.left) / r.width - 0.5) * 11 + 'deg'));
+   300→  };
+   301→  const untiltCard = (inner: HTMLElement | null) => {
+   302→    if (!inner) return;
+   303→    inner.style.setProperty('--rx', '0deg');
+   304→    inner.style.setProperty('--ry', '0deg');
+   305→  };
+   306→
+   307→  /* ---------- FAQ ---------- */
+   308→  const faqRefs = useRef<Array<HTMLDivElement | null>>([]);
+   309→  useEffect(() => {
+   310→    const el = faqRefs.current[openFaq];
+   311→    if (el) el.style.maxHeight = el.scrollHeight + 'px';
+   312→    return () => { if (el) el.style.maxHeight = ''; };
+   313→  }, [openFaq]);
+   314→  useEffect(() => {
+   315→    const onResize = () => {
+   316→      const el = faqRefs.current[openFaq];
+   317→      if (el) el.style.maxHeight = el.scrollHeight + 'px';
+   318→    };
+   319→    addEventListener('resize', onResize);
+   320→    return () => removeEventListener('resize', onResize);
+   321→  }, [openFaq]);
+   322→
+   323→  /* ---------- отладочная панель ---------- */
+   324→  useEffect(() => {
+   325→    if (!debug) return;
+   326→    const iv = window.setInterval(() => {
+   327→      const w = window as unknown as { __astraStatus?: string[]; __fps?: number };
+   328→      const fps = w.__fps ? ` · ${w.__fps} fps` : '';
+   329→      setDebugLines([`◈ Anna Astra · диагностика${fps}`, ...(w.__astraStatus ?? [])]);
+   330→    }, 400);
+   331→    return () => window.clearInterval(iv);
+   332→  }, [debug]);
+   333→
+   334→  /* ---------- форма ---------- */
+   335→  const submitBooking = async (e: React.FormEvent<HTMLFormElement>) => {
+   336→    e.preventDefault();
+   337→    const fd = new FormData(e.currentTarget);
+   338→    const name = String(fd.get('name') || '').trim();
+   339→    const contact = String(fd.get('contact') || '').trim();
+   340→    const date = String(fd.get('date') || '');
+   341→    const question = String(fd.get('question') || '').trim();
+   342→    const bad = { name: !name, contact: contact.length <= 2, service: !service, consent: !consent };
+   343→    setInvalid(bad);
+   344→    if (bad.name || bad.contact || bad.service || bad.consent) {
+   345→      setFormError('Заполните выделенные поля — и заявка улетит к звёздам.');
+   346→      return;
+   347→    }
+   348→    setFormError('');
+   349→    setSending(true);
+   350→    try {
+   351→      const res = await fetch('/api/booking', {
+   352→        method: 'POST',
+   353→        headers: { 'Content-Type': 'application/json' },
+   354→        body: JSON.stringify({ name, contact, service, date: date || null, question: question || null }),
+   355→      });
+   356→      if (!res.ok) throw new Error('bad response');
+   357→      (e.target as HTMLFormElement).reset();
+   358→      setService('');
+   359→      setConsent(false);
+   360→      setShowSuccess(true);
+   361→    } catch {
+   362→      setFormError('Не удалось отправить. Напишите напрямую в Telegram.');
+   363→    } finally {
+   364→      setSending(false);
+   365→    }
+   366→  };
+   367→
+   368→  /* ---------- разметка ---------- */
+   369→  return (
+   370→    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
+   371→      <SceneCanvas worldRef={worldRef} onReady={onWorldReady} />
+   372→
+   373→      <div className="page-dim" ref={dimRef} aria-hidden="true" />
+   374→      <div className="vignette" aria-hidden="true" />
+   375→      <div className="grain" aria-hidden="true" />
+   376→      <div className="cursor-dot" aria-hidden="true" />
+   377→      <div className="cursor-ring" aria-hidden="true"><span className="ring-in" /><span className="cursor-label" /></div>
+   378→
+   379→      {!preGone && (
+   380→        <div id="preloader" className={preDone ? 'done' : ''} role="status" aria-live="polite">
+   381→          <div className="pre-inner">
+   382→            <svg className="pre-wheel" viewBox="0 0 100 100" aria-hidden="true">
+   383→              <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(216,183,118,.5)" strokeWidth="1" strokeDasharray="3 6" />
+   384→              <circle cx="50" cy="50" r="34" fill="none" stroke="rgba(216,183,118,.8)" strokeWidth="1" />
+   385→              <path d="M50 24C51.5 38 62 48.5 76 50 62 51.5 51.5 62 50 76 48.5 62 38 51.5 24 50 38 48.5 48.5 38 50 24Z" fill="none" stroke="#F2DCA8" strokeWidth="1.2" />
+   386→            </svg>
+   387→            <div className="pre-num" ref={preNumRef}>0</div>
+   388→            <div className="pre-word">Anna&nbsp;Astra</div>
+   389→          </div>
+   390→        </div>
+   391→      )}
+   392→
+   393→      <header className="nav" ref={navRef}>
+   394→        <div className="container nav-inner">
+   395→          <a href="#hero" className="logo" aria-label="Anna Astra — наверх">
+   396→            <svg className="logo-mark" viewBox="0 0 32 32" aria-hidden="true">
+   397→              <circle cx="16" cy="16" r="14" fill="none" stroke="rgba(216,183,118,.55)" strokeWidth="1" />
+   398→              <circle cx="16" cy="16" r="9.5" fill="none" stroke="rgba(216,183,118,.3)" strokeWidth="1" strokeDasharray="2 4" />
+   399→              <path d="M16 7C16.9 12.8 19.2 15.1 25 16 19.2 16.9 16.9 19.2 16 25 15.1 19.2 12.8 16.9 7 16 12.8 15.1 15.1 12.8 16 7Z" fill="#E9CF9C" />
+   400→            </svg>
+   401→            <span className="logo-text">Anna&nbsp;<b>Astra</b></span>
+   402→          </a>
+   403→          <nav className="nav-links" aria-label="Основная навигация">
+   404→            <a href="#about">Обо мне</a>
+   405→            <a href="#services">Направления</a>
+   406→            <a href="#faq">Вопросы</a>
+   407→          </nav>
+   408→          <a href="#booking" className="btn btn-primary btn-sm nav-cta magnetic" data-cursor="Записаться"><span className="btn-label">Записаться</span></a>
+   409→          <button className="burger" type="button" aria-label="Меню" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}>
+   410→            <span /><span />
+   411→          </button>
+   412→        </div>
+   413→      </header>
+   414→
+   415→      <div className="mobile-menu" aria-hidden={!menuOpen}>
+   416→        <nav aria-label="Мобильная навигация">
+   417→          <a href="#about">Обо мне</a>
+   418→          <a href="#services">Направления</a>
+   419→          <a href="#faq">Вопросы</a>
+   420→          <a href="#booking" className="mm-cta">Записаться на сеанс ✶</a>
+   421→        </nav>
+   422→      </div>
+   423→
+   424→      <main>
+   425→        <section id="hero" className="hero">
+   426→          <div className="hero-ui container" ref={heroUIRef}>
+   427→            <p className="overline" data-hero>Anna Astra · астрология · таро · руны</p>
+   428→            <h1 className="hero-title" data-hero>Загляните внутрь — <em>ответ уже там</em></h1>
+   429→            <p className="hero-sub" data-hero>Астрология, таро и руны — язык, на котором небо отвечает на ваши вопросы. Я помогаю его расслышать.</p>
+   430→            <div className="hero-cta" data-hero>
+   431→              <a href="#booking" className="btn btn-primary magnetic" data-cursor="Записаться"><span className="btn-label">Записаться на сеанс</span><span className="btn-star">✶</span></a>
+   432→            </div>
+   433→          </div>
+   434→          <div className="scroll-hint" ref={hintRef} aria-hidden="true">
+   435→            <span className="hint-star">✶</span><span className="hint-line" /><span className="hint-text">крутите — мы войдём в шар</span>
+   436→          </div>
+   437→        </section>
+   438→
+   439→        <div className="marquee" aria-hidden="true">
+   440→          <div className="marquee-track">
+   441→            {[0, 1].map(g => (
+   442→              <div className="mq-group" key={g}>
+   443→                <span className="mq fill">Астрология</span><span className="mq-star">✶</span>
+   444→                <span className="mq stroke">Таро</span><span className="mq-star">✶</span>
+   445→                <span className="mq fill">Руны</span><span className="mq-star">✶</span>
+   446→                <span className="mq stroke">Судьба и выбор</span><span className="mq-star">✶</span>
+   447→              </div>
+   448→            ))}
+   449→          </div>
+   450→        </div>
+   451→
+   452→        <section id="about" className="sec">
+   453→          <div className="container about-grid">
+   454→            <div className="portrait-wrap" data-reveal>
+   455→              <div className="portrait-card pc-corners">
+   456→                <span className="pc-badge">✶ практикующий астролог</span>
+   457→                <svg className="emblem" viewBox="0 0 420 440" aria-hidden="true">
+   458→                  <defs>
+   459→                    <radialGradient id="eg" cx="50%" cy="49%" r="60%">
+   460→                      <stop offset="0%" stopColor="rgba(242,220,168,.14)" />
+   461→                      <stop offset="100%" stopColor="rgba(242,220,168,0)" />
+   462→                    </radialGradient>
+   463→                  </defs>
+   464→                  <circle cx="210" cy="215" r="192" fill="url(#eg)" />
+   465→                  <circle cx="210" cy="215" r="192" fill="none" stroke="rgba(226,196,140,.45)" strokeWidth="1" />
+   466→                  <circle cx="210" cy="215" r="182" fill="none" stroke="rgba(226,196,140,.55)" strokeWidth="10" strokeDasharray="1.5 46.1" />
+   467→                  <circle cx="210" cy="215" r="170" fill="none" stroke="rgba(226,196,140,.18)" strokeDasharray="1 7" />
+   468→                  <g className="em-orbit">
+   469→                    <circle cx="210" cy="215" r="146" fill="none" stroke="rgba(140,123,224,.4)" strokeDasharray="2 9" />
+   470→                    <circle cx="356" cy="215" r="4.5" fill="#B7A8F2" />
+   471→                    <circle cx="64" cy="215" r="2.6" fill="rgba(242,220,168,.85)" />
+   472→                  </g>
+   473→                  <path className="em-spark" d="M210 150C214.5 196 229 210.5 275 215 229 219.5 214.5 234 210 280 205.5 234 191 219.5 145 215 191 210.5 205.5 196 210 150Z" fill="#F2DCA8" />
+   474→                </svg>
+   475→                <div className="pc-caption">
+   476→                  <span className="pc-name">Анна</span>
+   477→                  <span className="pc-role">астролог · таролог · рунический практик</span>
+   478→                </div>
+   479→              </div>
+   480→            </div>
+   481→            <div className="about-copy">
+   482→              <p className="overline" data-reveal>Обо мне</p>
+   483→              <h2 className="sec-title" data-reveal>Знаки судьбы — это язык. <em>Я — его переводчик.</em></h2>
+   484→              <p data-reveal>Я Анна. Астрология даёт карту характера и ритмов, таро — точный снимок ситуации, руны — прямой инструмент для конкретного вопроса. Я соединяю их с психологическим подходом: не «судьба решает», а ясные варианты и сроки — решение остаётся за вами.</p>
+   485→              <blockquote className="about-quote" data-reveal>
+   486→                <p>«Astra inclinant, non necessitant» — звёзды склоняют, но не обязывают.</p>
+   487→                <cite>приписывается Птолемею</cite>
+   488→              </blockquote>
+   489→            </div>
+   490→          </div>
+   491→        </section>
+   492→
+   493→        <section id="services" className="sec">
+   494→          <div className="container">
+   495→            <div className="sec-head">
+   496→              <div>
+   497→                <p className="overline" data-reveal>Направления</p>
+   498→                <h2 className="sec-title" data-reveal>Четыре карты <em>на ваш вопрос</em></h2>
+   499→              </div>
+   500→              <p className="sec-note" data-reveal>Переверните карту — внутри формат и запись.</p>
+   501→            </div>
+   502→            <div className="cards-grid">
+   503→              {CARDS.map((c, i) => (
+   504→                <div data-reveal="true" key={c.num}>
+   505→                  <TarotCard
+   506→                    index={i}
+   507→                    card={c}
+   508→                    onTilt={tiltCard}
+   509→                    onUntilt={untiltCard}
+   510→                    onPick={svc => { setService(svc); document.querySelector('#booking')?.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); }}
+   511→                  />
+   512→                </div>
+   513→              ))}
+   514→            </div>
+   515→          </div>
+   516→        </section>
+   517→
+   518→        <section id="booking" className="sec">
+   519→          <div className="container booking-grid">
+   520→            <div className="b-info">
+   521→              <p className="overline" data-reveal>Запись открыта</p>
+   522→              <h2 className="sec-title" data-reveal>Расскажите о запросе — <em>остальное сделаю я</em></h2>
+   523→              <ul className="b-list">
+   524→                <li data-reveal><span>✶</span>Онлайн — из любой точки мира</li>
+   525→                <li data-reveal><span>✶</span>Лично — по договорённости</li>
+   526→                <li data-reveal><span>✶</span>Ответ — в течение суток</li>
+   527→              </ul>
+   528→              <div className="contact-rows">
+   529→                <a className="contact-chip" href="https://t.me/anna_astra" target="_blank" rel="noopener" data-reveal>
+   530→                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><path d="M21 4L3 11.5l6 2.2L11 20l3.2-4.6L21 4Z" /><path d="M9 13.7L21 4" strokeLinecap="round" /></svg>
+   531→                  <span>Telegram · @anna_astra</span><em>быстрее всего</em>
+   532→                </a>
+   533→                <a className="contact-chip" href="mailto:hello@anna-astra.com" data-reveal>
+   534→                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 7 8.5 6 8.5-6" strokeLinecap="round" /></svg>
+   535→                  <span>hello@anna-astra.com</span><em>для подробных запросов</em>
+   536→                </a>
+   537→              </div>
+   538→            </div>
+   539→            <form className="form-card pc-corners" noValidate data-reveal onSubmit={submitBooking}>
+   540→              <fieldset className="field">
+   541→                <legend>Направление</legend>
+   542→                <div className={'service-radios' + (invalid.service ? ' invalid' : '')}>
+   543→                  {SERVICES.map(s => (
+   544→                    <span className={'sr-item' + (service === s.id ? ' checked' : '')} key={s.id}>
+   545→                      <input type="radio" id={'s-' + s.id} name="service" value={s.id}
+   546→                        checked={service === s.id}
+   547→                        onChange={() => { setService(s.id); setInvalid(v => ({ ...v, service: false })); }} />
+   548→                      <label htmlFor={'s-' + s.id}>{s.label}</label>
+   549→                    </span>
+   550→                  ))}
+   551→                </div>
+   552→              </fieldset>
+   553→              <div className="f-row">
+   554→                <div className={'field' + (invalid.name ? ' invalid' : '')}>
+   555→                  <label htmlFor="f-name">Ваше имя</label>
+   556→                  <input id="f-name" name="name" type="text" autoComplete="name" placeholder="Как к вам обращаться"
+   557→                    onChange={() => setInvalid(v => ({ ...v, name: false }))} />
+   558→                </div>
+   559→                <div className={'field' + (invalid.contact ? ' invalid' : '')}>
+   560→                  <label htmlFor="f-contact">Связь с вами</label>
+   561→                  <input id="f-contact" name="contact" type="text" placeholder="Telegram / телефон / e-mail"
+   562→                    onChange={() => setInvalid(v => ({ ...v, contact: false }))} />
+   563→                </div>
+   564→              </div>
+   565→              <div className="field">
+   566→                <label htmlFor="f-date">Желаемая дата <em>— необязательно</em></label>
+   567→                <input id="f-date" name="date" type="date" min={dateMin || undefined} />
+   568→              </div>
+   569→              <div className="field">
+   570→                <label htmlFor="f-question">Ваш запрос</label>
+   571→                <textarea id="f-question" name="question" rows={3} placeholder="Коротко: ситуация и вопрос" />
+   572→              </div>
+   573→              <label className={'consent' + (invalid.consent ? ' invalid' : '')}>
+   574→                <input type="checkbox" checked={consent}
+   575→                  onChange={e => { setConsent(e.target.checked); setInvalid(v => ({ ...v, consent: false })); }} />
+   576→                <span className="c-box" aria-hidden="true" />
+   577→                <span className="c-text">Согласен(на) на обработку данных для связи по заявке</span>
+   578→              </label>
+   579→              <p className="form-error" role="alert">{formError}</p>
+   580→              <button type="submit" className={'btn btn-primary submit magnetic' + (sending ? ' is-loading' : '')} disabled={sending}>
+   581→                <span className="btn-label">Отправить заявку</span><span className="btn-star">✶</span>
+   582→              </button>
+   583→            </form>
+   584→          </div>
+   585→        </section>
+   586→
+   587→        <section id="faq" className="sec">
+   588→          <div className="container faq-wrap">
+   589→            <div className="sec-head center">
+   590→              <div>
+   591→                <p className="overline" data-reveal>Вопросы</p>
+   592→                <h2 className="sec-title" data-reveal>Коротко <em>о главном</em></h2>
+   593→              </div>
+   594→            </div>
+   595→            <div className="faq-list">
+   596→              {FAQS.map((f, i) => (
+   597→                <div data-reveal="true" key={i}>
+   598→                  <div className={'faq-item' + (openFaq === i ? ' open' : '')}>
+   599→                    <button className="faq-q" type="button" aria-expanded={openFaq === i}
+   600→                      onClick={() => setOpenFaq(v => (v === i ? -1 : i))}>
+   601→                      <span>{f.q}</span><span className="faq-ico" aria-hidden="true" />
+   602→                    </button>
+   603→                    <div className="faq-a" ref={el => { faqRefs.current[i] = el; }}>
+   604→                      <div className="faq-a-in"><p>{f.a}</p></div>
+   605→                    </div>
+   606→                  </div>
+   607→                </div>
+   608→              ))}
+   609→            </div>
+   610→          </div>
+   611→        </section>
+   612→      </main>
+   613→
+   614→      <footer className="footer" style={{ marginTop: 'auto' }}>
+   615→        <div className="container">
+   616→          <div className="foot-top">
+   617→            <span className="foot-mark">Anna&nbsp;Astra&nbsp;✶</span>
+   618→            <nav className="foot-nav" aria-label="Навигация в подвале">
+   619→              <a href="#about">Обо мне</a>
+   620→              <a href="#services">Направления</a>
+   621→              <a href="#faq">Вопросы</a>
+   622→              <a href="#booking">Записаться</a>
+   623→            </nav>
+   624→          </div>
+   625→          <div className="foot-bottom">
+   626→            <span>© <span ref={yearRef}>2026</span> Anna Astra · астрология · таро · руны</span>
+   627→            <span className="foot-note">
+   628→              Консультации не заменяют медицинскую, клиническую психологическую, юридическую и финансовую помощь.<br />
+   629→              3D-движок: <a href="https://github.com/blendi-remade/dioramas" target="_blank" rel="noopener" style={{ color: 'inherit' }}>Dioramas</a> · MIT · текстуры: <a href="https://polyhaven.com" target="_blank" rel="noopener" style={{ color: 'inherit' }}>Poly Haven</a> · CC0
+   630→            </span>
+   631→          </div>
+   632→        </div>
+   633→      </footer>
+   634→
+   635→      <div id="successOverlay" className={showSuccess ? 'show' : ''} role="dialog" aria-modal="true" aria-label="Заявка отправлена">
+   636→        <div className="succ-panel pc-corners">
+   637→          <span className="succ-star" aria-hidden="true">✶</span>
+   638→          <h3 className="succ-title">Заявка отправлена</h3>
+   639→          <p className="succ-text">Спасибо за доверие — я свяжусь с вами в течение суток.</p>
+   640→          <button className="btn btn-ghost succ-close" type="button" onClick={() => setShowSuccess(false)}><span className="btn-label">Хорошо</span></button>
+   641→        </div>
+   642→      </div>
+   643→
+   644→      {debug && (
+   645→        <div id="astra-debug">
+   646→          {debugLines.map((l, i) => <div key={i}>{l}</div>)}
+   647→        </div>
+   648→      )}
+   649→    </div>
+   650→  );
+   651→}
+   652→
+   653→/* ---------- таро-карта ---------- */
+   654→interface TarotCardProps {
+   655→  index: number;
+   656→  card: (typeof CARDS)[number];
+   657→  onTilt: (e: React.MouseEvent<HTMLElement>, inner: HTMLElement | null, flipped: boolean) => void;
+   658→  onUntilt: (inner: HTMLElement | null) => void;
+   659→  onPick: (service: string) => void;
+   660→}
+   661→
+   662→function TarotCard({ card, onTilt, onUntilt, onPick }: TarotCardProps) {
+   663→  const [flipped, setFlipped] = useState(false);
+   664→  const innerRef = useRef<HTMLDivElement>(null);
+   665→  const toggle = () => {
+   666→    setFlipped(f => {
+   667→      const nf = !f;
+   668→      if (!nf) onUntilt(innerRef.current);
+   669→      return nf;
+   670→    });
+   671→  };
+   672→  return (
+   673→    <article
+   674→      className={'tcard' + (flipped ? ' is-flipped' : '')}
+   675→      tabIndex={0}
+   676→      role="button"
+   677→      aria-pressed={flipped}
+   678→      data-cursor="Перевернуть"
+   679→      onClick={e => { if (!(e.target as HTMLElement).closest('a, button')) toggle(); }}
+   680→      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+   681→      onMouseMove={e => onTilt(e, innerRef.current, flipped)}
+   682→      onMouseLeave={() => onUntilt(innerRef.current)}
+   683→    >
+   684→      <div className="tcard-inner" ref={innerRef}>
+   685→        <div className="tface tface-front">
+   686→          <div className="tc-top"><span className="tc-num">{card.num}</span><span className="tc-dots">···</span></div>
+   687→          {card.icon}
+   688→          <h3 className="tc-title">{card.title}</h3>
+   689→          <p className="tc-desc">{card.desc}</p>
+   690→          <span className="tc-hint">нажмите, чтобы перевернуть</span>
+   691→        </div>
+   692→        <div className="tface tface-back">
+   693→          <span className="tc-back-mark">✶</span>
+   694→          <h4>Что входит</h4>
+   695→          <ul className="tc-list">
+   696→            {card.includes.map(x => <li key={x}>{x}</li>)}
+   697→          </ul>
+   698→          <button className="btn btn-ghost btn-sm tc-btn" type="button" onClick={() => onPick(card.service)}>
+   699→            <span className="btn-label">Записаться</span>
+   700→          </button>
+   701→        </div>
+   702→      </div>
+   703→    </article>
+   704→  );
+   705→}
+   706→
