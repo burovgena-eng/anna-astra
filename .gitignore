@@ -1,0 +1,11 @@
+skills/
+node_modules/
+.next/
+out/
+dev.log
+server.log
+tool-results/
+.db/
+*.db
+public/anna-astra/
+.agent-browser/
