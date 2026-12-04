@@ -321,11 +321,11 @@
     /* darkness-first: почти чёрная комната. Свет — один узкий свечной огонёк
        с редким дрожанием: маленький радиус, свет не растекается в стороны и
        прячет несовершенства 3D в тени. Контровой лишь едва отделяет силуэт. */
-    scene.add(new THREE.AmbientLight(0x140f1e, 0.2));
-    candleL = new THREE.PointLight(0xffb46b, 2.4, 3.1, 2);
-    candleL.position.set(-2.1, 1.05, 0.9);
+    scene.add(new THREE.AmbientLight(0x1a1226, 0.24));
+    candleL = new THREE.PointLight(0xffb46b, 3.2, 3.1, 2);
+    candleL.position.set(-1.9, 1.0, 0.7);
     scene.add(candleL);
-    candleR = new THREE.PointLight(0xffc98a, 1.1, 2.2, 2);
+    candleR = new THREE.PointLight(0xffc98a, 1.3, 2.2, 2);
     candleR.position.set(1.75, 0.78, 0.35);
     scene.add(candleR);
     rim = new THREE.PointLight(0x7a6ab0, 0.16, 5, 2);
@@ -491,9 +491,9 @@
     var fogTexDark = radialTexture('rgba(6,3,14,0.92)', 'rgba(6,3,14,0)', 256);
     var fogTexWarm = radialTexture('rgba(232,190,120,.5)', 'rgba(232,190,120,0)', 256);
     var fogDefs = MOBILE
-      ? [[0, 0.5, -3.4, 0.5, 15, 7, 0], [-1.5, -0.3, -2.2, 0.34, 11, 6, 0], [-1.4, -0.2, -1.6, 0.05, 10, 4, 1]]
-      : [[0, 0.45, -4.4, 0.62, 20, 9, 0], [-3.4, 0.2, -3.2, 0.5, 14, 8, 0], [3.6, -0.2, -3.0, 0.5, 14, 8, 0],
-         [0, -0.55, -2.0, 0.4, 12, 6, 0], [-1.6, -0.25, -1.5, 0.05, 11, 4, 1]];
+      ? [[0, 0.5, -3.4, 0.5, 15, 7, 0], [-1.5, -0.3, -2.2, 0.3, 11, 6, 0], [-1.4, -0.2, -1.6, 0.08, 10, 4, 1]]
+      : [[0, 0.45, -4.4, 0.62, 20, 9, 0], [-3.4, 0.2, -3.2, 0.48, 14, 8, 0], [3.6, -0.2, -3.0, 0.48, 14, 8, 0],
+         [0, -0.55, -2.0, 0.32, 12, 6, 0], [-1.6, -0.25, -1.5, 0.08, 11, 4, 1]];
     fogDefs.forEach(function (d, i) {
       var warm = d[6] === 1;
       var m = new THREE.Mesh(
@@ -516,11 +516,11 @@
     /* Свечи — огоньки, от которых идёт свет */
     var candleGlow = radialTexture('rgba(255,196,120,.85)', 'rgba(255,196,120,0)', 128);
     [[-2.1, 0.85, 0.9, 1.5], [1.75, 0.6, 0.35, 1.1]].forEach(function (d, i) {
-      var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: candleGlow, transparent: true, opacity: i ? 0.24 : 0.34, depthWrite: false, blending: THREE.AdditiveBlending }));
+      var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: candleGlow, transparent: true, opacity: i ? 0.3 : 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
       s.scale.set(d[3], d[3], 1);
       s.position.set(d[0], d[1], d[2]);
       roomGroup.add(s);
-      glows.push({ sprite: s, base: d[3], op: i ? 0.24 : 0.34, ph: i * 2.6, flicker: 1 });
+      glows.push({ sprite: s, base: d[3], op: i ? 0.3 : 0.45, ph: i * 2.6, flicker: 1 });
     });
 
     roomGroup.traverse(function (o) {
@@ -621,8 +621,8 @@
     var dipE = (flick.dipT0 && t < flick.dipT0 + 0.32) ? Math.sin((t - flick.dipT0) / 0.32 * Math.PI) : 0;
     flick.v += (flick.target - flick.v) * Math.min(1, dt * 5);
     var fl = Math.max(0.3, flick.v - dipE * (flick.dipAmp || 0));
-    candleL.intensity = 2.4 * fl;
-    candleR.intensity = 1.1 * (0.72 + 0.28 * fl);
+    candleL.intensity = 3.2 * fl;
+    candleR.intensity = 1.3 * (0.72 + 0.28 * fl);
 
     var bs = 1 + 0.025 * ss(0, 1, P);
     backdropArr.forEach(function (b) {
