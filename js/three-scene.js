@@ -5,8 +5,9 @@
 
    Объёмные объекты: карты с толщиной и золотыми торцами (рубашка с орнаментом),
    огранённые руны-камни, контактные тени, блик на стекле.
-   PBR-модели (астролябия, кварц): Dioramas, CC BY 4.0 — грузятся из
-   assets/models/*.glb (приоритет) или напрямую из репозитория Dioramas.
+   Авторская диорама Анны (astra-diorama.glb) замещает процедурный реквизит:
+   её шар совмещается со стеклянной сферой и космосом. Low-key свет: тьма,
+   свеча и холодный контровой — компенсация простоты 3D темнотой.
    Сцена стартует мгновенно, без задержек и чёрных пауз. */
 (function () {
   'use strict';
@@ -105,9 +106,9 @@
     var c = document.createElement('canvas'); c.width = 1024; c.height = 576;
     var x = c.getContext('2d');
     var g = x.createRadialGradient(512, 240, 60, 512, 288, 640);
-    g.addColorStop(0, '#1b1433');
-    g.addColorStop(0.55, '#0e0a1d');
-    g.addColorStop(1, '#06040d');
+    g.addColorStop(0, '#120d24');
+    g.addColorStop(0.55, '#0a0618');
+    g.addColorStop(1, '#04030c');
     x.fillStyle = g; x.fillRect(0, 0, 1024, 576);
     return new THREE.CanvasTexture(c);
   }
@@ -246,37 +247,34 @@
     return t;
   }
 
-  /* ==== PBR-модели Dioramas (CC BY 4.0) — локальные assets/models/, затем их репо ==== */
-  var MODELS = [
-    { name: 'astrolabe', local: 'assets/models/astrolabe.glb',
-      remote: 'https://raw.githubusercontent.com/blendi-remade/dioramas/main/public/models/reliquary/astrolabe.glb',
-      pos: [-1.95, -0.85, 0.05], size: 1.15, rotY: 0.55 },
-    { name: 'quartz', local: 'assets/models/quartz.glb',
-      remote: 'https://raw.githubusercontent.com/blendi-remade/dioramas/main/public/models/lithos/quartz.glb',
-      pos: [2.05, -0.85, -0.5], size: 0.9, rotY: -0.4 }
-  ];
+  /* ==== Авторская диорама Анны — стол гадалки с шаром (замещает демо-модели) ==== */
+  var DIORAMA = {
+    url: 'assets/models/astra-diorama.glb',
+    /* шар запечён в модели: центр (0, 0.090, -0.156), R 0.332 — совмещаем
+       его со стеклянной сферой сцены (0, 0.2, 0), R 1.0 */
+    ball: { x: 0.0, y: 0.090, z: -0.156, r: 0.332 },
+    target: { x: 0, y: 0.2, z: 0 }
+  };
 
   function loadModels() {
     if (!THREE.GLTFLoader) {
-      if (window.console) console.info('[Astra] GLTFLoader недоступен — PBR-модели пропущены');
+      if (window.console) console.info('[Astra] GLTFLoader недоступен — показан процедурный реквизит');
       return;
     }
-    if (window.MeshoptDecoder && THREE.GLTFLoader.setMeshoptDecoder) {
-      try { THREE.GLTFLoader.setMeshoptDecoder(window.MeshoptDecoder); } catch (e) {}
-    }
     var loader = new THREE.GLTFLoader();
-
-    function place(gltf, cfg, url) {
+    if (window.MeshoptDecoder && typeof loader.setMeshoptDecoder === 'function') {
+      try { loader.setMeshoptDecoder(window.MeshoptDecoder); } catch (e) {}
+    }
+    loader.load(DIORAMA.url, function (gltf) {
       try {
         var obj = gltf.scene;
-        obj.rotation.y = cfg.rotY;
-        var box = new THREE.Box3().setFromObject(obj);
-        var h = Math.max(box.max.y - box.min.y, 0.001);
-        obj.scale.setScalar(cfg.size / h);
-        box = new THREE.Box3().setFromObject(obj);
-        var cx = (box.min.x + box.max.x) / 2;
-        var cz = (box.min.z + box.max.z) / 2;
-        obj.position.set(cfg.pos[0] - cx, -0.85 - box.min.y, cfg.pos[2] - cz);
+        var s = 1 / DIORAMA.ball.r;
+        obj.scale.setScalar(s);
+        obj.position.set(
+          DIORAMA.target.x - DIORAMA.ball.x * s,
+          DIORAMA.target.y - DIORAMA.ball.y * s,
+          DIORAMA.target.z - DIORAMA.ball.z * s
+        );
         roomGroup.add(obj);
         obj.traverse(function (o) {
           if (o.isMesh && o.material) {
@@ -287,22 +285,14 @@
             });
           }
         });
-        addShadow(cfg.pos[0], cfg.pos[2], cfg.size * 1.2, 0.45);
-        if (window.console) console.info('[Astra] PBR-модель размещена:', cfg.name, url.indexOf('assets') === 0 ? '(локально)' : '(из репозитория Dioramas)');
+        /* модель приехала — убираем процедурный реквизит и его тени */
+        roomGroup.traverse(function (o) { if (o.userData && o.userData.rep) o.visible = false; });
+        if (window.console) console.info('[Astra] диорама Анны установлена — её шар совмещён со стеклом');
       } catch (e) {
-        if (window.console) console.warn('[Astra] модель не размещена:', cfg.name, e);
+        if (window.console) console.warn('[Astra] модель не размещена:', e);
       }
-    }
-
-    function tryUrl(cfg, url, onFail) {
-      loader.load(url, function (gltf) { place(gltf, cfg, url); }, undefined, function () {
-        if (onFail) onFail();
-        else if (window.console) console.info('[Astra] модель недоступна:', cfg.name);
-      });
-    }
-
-    MODELS.forEach(function (cfg) {
-      tryUrl(cfg, cfg.local, function () { tryUrl(cfg, cfg.remote, null); });
+    }, undefined, function () {
+      if (window.console) console.info('[Astra] диорама недоступна — показан процедурный реквизит');
     });
   }
 
@@ -313,19 +303,25 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setClearColor(0x050309, 1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.85;
 
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 60);
     camera.position.set(0, 0.55, 6.5);
     clock = new THREE.Clock();
 
-    scene.add(new THREE.AmbientLight(0x50446e, 0.7));
-    var warm = new THREE.PointLight(0xe9b96a, 1.2, 10);
+    /* darkness-first: почти чёрная комната, свет — свеча, холодный контровой и мягкий ключ на шар */
+    scene.add(new THREE.AmbientLight(0x241c3a, 0.34));
+    var warm = new THREE.PointLight(0xe9b96a, 1.5, 10, 2);
     warm.position.set(-2.4, 1.7, 1.8);
     scene.add(warm);
-    var cool = new THREE.PointLight(0x6f5fc0, 0.75, 12);
+    var cool = new THREE.PointLight(0x6f5fc0, 0.5, 12, 2);
     cool.position.set(2.6, 2.3, -2.6);
     scene.add(cool);
+    var ballKey = new THREE.PointLight(0xffd9a0, 0.9, 4.5, 2);
+    ballKey.position.set(0.4, 1.3, 1.9);
+    scene.add(ballKey);
 
     roomGroup = new THREE.Group();
     scene.add(roomGroup);
@@ -346,9 +342,13 @@
     backdropImg.position.set(0, 0.4, -5.95);
     roomGroup.add(backdropImg);
     backdropArr.push(backdropImg);
-    new THREE.TextureLoader().load('assets/hero-room.jpg', function (tex) {
+    /* фоновая стена — тёмный кирпич (Poly Haven, CC0), приглушён под low-key */
+    new THREE.TextureLoader().load('assets/textures/brick_diff_2k.jpg', function (tex) {
       tex.anisotropy = 4;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2.2, 1.2);
       backdropImg.material.map = tex;
+      backdropImg.material.color = new THREE.Color(0x55505e);
       backdropImg.material.needsUpdate = true;
       backdropImg.material.visible = true;
       backdropProc.visible = false;
@@ -359,24 +359,27 @@
       new THREE.MeshStandardMaterial({ color: 0x191322, roughness: 0.9, metalness: 0.05, transparent: true })
     );
     table.position.y = -0.99;
+    table.userData.rep = 1;
     roomGroup.add(table);
 
     var sheen = new THREE.Mesh(
       new THREE.CircleGeometry(4.3, 48),
-      new THREE.MeshBasicMaterial({ map: radialTexture('rgba(233,185,106,.16)', 'rgba(233,185,106,0)', 256), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.MeshBasicMaterial({ map: radialTexture('rgba(233,185,106,.07)', 'rgba(233,185,106,0)', 256), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
     );
     sheen.rotation.x = -Math.PI / 2;
     sheen.position.y = -0.849;
+    sheen.userData.rep = 1;
     roomGroup.add(sheen);
 
     var shadowTex = radialTexture('rgba(0,0,0,0.6)', 'rgba(0,0,0,0)', 256);
-    addShadowRef = function (x, z, s, op) {
+    addShadowRef = function (x, z, s, op, rep) {
       var m = new THREE.Mesh(
         new THREE.PlaneGeometry(s, s),
         new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: op, depthWrite: false })
       );
       m.rotation.x = -Math.PI / 2;
       m.position.set(x, -0.848, z);
+      if (rep) m.userData.rep = 1;
       roomGroup.add(m);
     };
     var addShadow = addShadowRef;
@@ -387,10 +390,11 @@
       new THREE.MeshStandardMaterial({ color: 0x6b5631, metalness: 0.85, roughness: 0.35, transparent: true })
     );
     stand.position.y = -0.865;
+    stand.userData.rep = 1;
     roomGroup.add(stand);
 
     cosmosMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.4 }, uVivid: { value: 0.55 } },
+      uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.38 }, uVivid: { value: 0.5 } },
       vertexShader: COSMOS_VERT,
       fragmentShader: COSMOS_FRAG,
       side: THREE.BackSide,
@@ -413,14 +417,14 @@
     scene.add(glass);
 
     var glowTex = radialTexture('rgba(242,220,168,.5)', 'rgba(242,220,168,0)', 256);
-    var ballGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
-    ballGlow.scale.set(3.4, 3.4, 1);
-    ballGlow.position.set(0, 0.2, -0.4);
+    var ballGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ballGlow.scale.set(2.6, 2.6, 1);
+    ballGlow.position.set(0, 0.2, 0.85);
     roomGroup.add(ballGlow);
-    glows.push({ sprite: ballGlow, base: 3.4, op: 0.3, ph: 1.3, flicker: 0 });
+    glows.push({ sprite: ballGlow, base: 2.6, op: 0.18, ph: 1.3, flicker: 0 });
 
     var hlTex = radialTexture('rgba(255,246,228,.9)', 'rgba(255,246,228,0)', 128);
-    var hl = new THREE.Sprite(new THREE.SpriteMaterial({ map: hlTex, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    var hl = new THREE.Sprite(new THREE.SpriteMaterial({ map: hlTex, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending }));
     hl.scale.set(0.75, 0.75, 1);
     hl.position.set(-0.46, 0.76, 0.74);
     scene.add(hl);
@@ -437,20 +441,23 @@
       m.rotation.x = -Math.PI / 2;
       m.rotation.z = d[2];
       m.position.set(d[0], -0.8325 + (d[3] || 0), d[1]);
+      m.userData.rep = 1;
       roomGroup.add(m);
-      addShadow(d[0], d[1], 1.3, 0.4);
+      addShadow(d[0], d[1], 1.3, 0.4, true);
     });
     var rFlat = new THREE.Mesh(cardGeoBox, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, cardBackMat, faceMat(2)]);
     rFlat.rotation.x = -Math.PI / 2;
     rFlat.rotation.z = -0.35;
     rFlat.position.set(1.7, -0.8325, 0.8);
+    rFlat.userData.rep = 1;
     roomGroup.add(rFlat);
-    addShadow(1.7, 0.8, 1.3, 0.4);
+    addShadow(1.7, 0.8, 1.3, 0.4, true);
     var lean = new THREE.Mesh(cardGeoBox, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, faceMat(1), cardBackMat]);
     lean.position.set(1.02, -0.24, 0.22);
     lean.rotation.set(-0.32, -0.5, 0.06);
+    lean.userData.rep = 1;
     roomGroup.add(lean);
-    addShadow(1.1, 0.5, 1.5, 0.45);
+    addShadow(1.1, 0.5, 1.5, 0.45, true);
 
     /* Руны — объёмные огранённые камни */
     var stoneSide = new THREE.MeshStandardMaterial({ color: 0x4a4458, roughness: 0.95, transparent: true });
@@ -462,8 +469,9 @@
       m.position.set(d[0], -0.805, d[1]);
       m.rotation.y = d[2];
       m.scale.set(1 + rnd() * 0.25, 1, 1 + rnd() * 0.3);
+      m.userData.rep = 1;
       roomGroup.add(m);
-      addShadow(d[0], d[1], 0.75, 0.4);
+      addShadow(d[0], d[1], 0.75, 0.4, true);
     });
 
     /* Туман */
@@ -474,22 +482,22 @@
     fogDefs.forEach(function (d, i) {
       var m = new THREE.Mesh(
         new THREE.PlaneGeometry(9, 4),
-        new THREE.MeshBasicMaterial({ map: fogTex, color: d[3], transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending })
+        new THREE.MeshBasicMaterial({ map: fogTex, color: d[3], transparent: true, opacity: 0.11, depthWrite: false, blending: THREE.AdditiveBlending })
       );
       m.position.set(d[0], d[1], d[2]);
       m.userData.skipFade = true;
       roomGroup.add(m);
-      fogPlanes.push({ mesh: m, bx: d[0], op: 0.16, sp: 0.18 + i * 0.07, ph: i * 1.7 });
+      fogPlanes.push({ mesh: m, bx: d[0], op: 0.11, sp: 0.18 + i * 0.07, ph: i * 1.7 });
     });
 
     /* Свечи */
     var candleGlow = radialTexture('rgba(255,196,120,.85)', 'rgba(255,196,120,0)', 128);
     [[-2.1, 0.85, 0.9, 1.5], [1.75, 0.6, 0.35, 1.1]].forEach(function (d, i) {
-      var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: candleGlow, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+      var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: candleGlow, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending }));
       s.scale.set(d[3], d[3], 1);
       s.position.set(d[0], d[1], d[2]);
       roomGroup.add(s);
-      glows.push({ sprite: s, base: d[3], op: 0.5, ph: i * 2.6, flicker: 1 });
+      glows.push({ sprite: s, base: d[3], op: 0.32, ph: i * 2.6, flicker: 1 });
     });
 
     roomGroup.traverse(function (o) {
@@ -560,8 +568,8 @@
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
     glassMat.uniforms.uOpacity.value = 1 - ss(0.52, 0.72, P);
-    cosmosMat.uniforms.uOpacity.value = 0.4 + 0.6 * ss(0.05, 0.5, P);
-    cosmosMat.uniforms.uVivid.value = 0.55 + 0.45 * ss(0.25, 0.75, P);
+    cosmosMat.uniforms.uOpacity.value = 0.38 + 0.62 * ss(0.05, 0.5, P);
+    cosmosMat.uniforms.uVivid.value = 0.5 + 0.5 * ss(0.25, 0.75, P);
 
     fogPlanes.forEach(function (f) {
       f.mesh.position.x = f.bx + Math.sin(t * f.sp + f.ph) * 0.7;
