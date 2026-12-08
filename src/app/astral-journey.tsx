@@ -143,7 +143,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     let lastPlayback = 0;
     let mobileProgress: number | undefined;
     let nativeTouchAt = -Infinity;
-    let pinnedTouchStop: number | undefined;
+    let mobileCommand: number | undefined;
     const coarsePointer = matchMedia('(pointer: coarse)');
 
     const render = (time: number) => {
@@ -151,9 +151,9 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       let currentScroll = scrollY;
       if (coarsePointer.matches && !media.matches && time - nativeTouchAt < 700) {
         const progress = (currentScroll - top) / travel;
-        const stop = pinnedTouchStop ?? (mobileProgress === undefined ? undefined : nextJourneyStop(mobileProgress, progress));
+        const stop = mobileCommand === undefined && mobileProgress !== undefined ? nextJourneyStop(mobileProgress, progress) : undefined;
         if (stop !== undefined) {
-          pinnedTouchStop = stop;
+          mobileCommand = stop;
           const target = Math.round(top + stop * travel);
           if (currentScroll !== target) {
             scrollTo({ top: target, behavior: 'instant' });
@@ -162,12 +162,13 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
         }
       }
       mobileProgress = (currentScroll - top) / travel;
+      if (mobileProgress < -.05 || mobileProgress > 1.04 || !coarsePointer.matches) mobileCommand = undefined;
       root.toggleAttribute('data-live', !media.matches && currentScroll >= top && currentScroll < top + travel * JOURNEY_HEADER_START);
       if (media.matches || currentScroll < top - height || currentScroll > top + travel + height) {
         return;
       }
       const progress = (currentScroll - top) / travel;
-      const p = playback(progress, time);
+      const p = playback(mobileCommand ?? progress, time);
       if (p !== lastPlayback && p > 0 && p < 1 && !isJourneyTransition(p)) {
         readUntil = time + 1500;
         gestureLocked = true;
@@ -249,8 +250,10 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     const schedule = () => { if (!frame) frame = requestAnimationFrame(render); };
     const trackNativeTouch = (event: TouchEvent) => {
       if (!coarsePointer.matches || media.matches || event.touches.length !== 1) return;
-      if (event.type === 'touchstart') pinnedTouchStop = undefined;
-      nativeTouchAt = event.target instanceof Node && stage.contains(event.target) ? -Infinity : performance.now();
+      const insideStage = event.target instanceof Node && stage.contains(event.target);
+      if (!insideStage && event.type === 'touchstart') mobileCommand = undefined;
+      const scriptedHero = event.target instanceof Element && event.target.closest('.hero--cinematic .hero-stage');
+      nativeTouchAt = insideStage || scriptedHero ? -Infinity : performance.now();
     };
     const onStageTouchStart = (event: TouchEvent) => {
       touchY = event.touches.length === 1 ? event.touches[0].clientY : undefined;
@@ -264,11 +267,12 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       const stop = nextJourneySwipeStop(lastPlayback, delta);
       if (stop === undefined) return;
       touchLocked = true;
+      mobileCommand = stop >= 0 && stop < 1 ? stop : undefined;
       const navHeight = document.querySelector<HTMLElement>('.nav')?.offsetHeight ?? 0;
       const position = stop >= 1
         ? top + root.offsetHeight - navHeight
         : stop < 0 ? Math.min(scrollY, top) - height * .6 : top + stop * travel;
-      scrollTo({ top: delta > 0 ? Math.ceil(position) : Math.floor(position), behavior: 'instant' });
+      scrollTo({ top: position, behavior: 'smooth' });
       schedule();
     };
     const onStageWheel = (event: WheelEvent) => {

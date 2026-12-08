@@ -192,6 +192,43 @@ export default function Home() {
     worldRef.current?.setProgress(1 - phase(frame, JUMP_OUT_START, 1));
   }, [cinematic]);
 
+  useEffect(() => {
+    const stage = stageRef.current;
+    const journey = document.getElementById('journey');
+    const touchMode = matchMedia('(pointer: coarse) and (prefers-reduced-motion: no-preference) and (min-height: 471px)');
+    if (!cinematic || !stage || !journey) return;
+    let startY: number | undefined;
+    let flightFrame = 0;
+    const start = (event: TouchEvent) => {
+      startY = !flightFrame && event.touches.length === 1 ? event.touches[0].clientY : undefined;
+    };
+    const move = (event: TouchEvent) => {
+      if (!touchMode.matches || startY === undefined || event.touches.length !== 1) return;
+      const currentY = event.touches[0].clientY;
+      if (Math.abs(startY - currentY) < 30) return;
+      const inward = currentY < startY;
+      startY = undefined;
+      const from = scrollY;
+      const journeyBounds = journey.getBoundingClientRect();
+      const to = inward ? from + journeyBounds.top + (journeyBounds.height - stage.offsetHeight) * .014 : 0;
+      if (Math.abs(to - from) < 2) return;
+      const started = performance.now();
+      const fly = (now: number) => {
+        const progress = phase(now - started, 0, 2200);
+        scrollTo({ top: from + (to - from) * progress, behavior: 'instant' });
+        flightFrame = progress < 1 ? requestAnimationFrame(fly) : 0;
+      };
+      flightFrame = requestAnimationFrame(fly);
+    };
+    stage.addEventListener('touchstart', start, { passive: true });
+    stage.addEventListener('touchmove', move, { passive: true });
+    return () => {
+      stage.removeEventListener('touchstart', start);
+      stage.removeEventListener('touchmove', move);
+      cancelAnimationFrame(flightFrame);
+    };
+  }, [cinematic]);
+
   /* ---------- скролл-погружение ---------- */
   useEffect(() => {
     const journey = document.getElementById('journey');

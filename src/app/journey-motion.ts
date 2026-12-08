@@ -21,8 +21,8 @@ export function isJourneyTransition(frame: number) {
 export function nextJourneySwipeStop(frame: number, direction: number) {
   const chapter = chapterFrames.indexOf(frame);
   if (chapter < 0) return undefined;
-  if (direction > 0) return chapter < chapterThresholds.length ? chapterThresholds[chapter] + .001 : 1.005;
-  return chapter > 0 ? reverseThresholds[chapter - 1] - .001 : -.005;
+  const chapterStops = [.001, .14, .44, .71, .91];
+  return chapterStops[chapter + Math.sign(direction)] ?? (direction > 0 ? 1.005 : -.005);
 }
 
 export function nextJourneyStop(current: number, target: number) {
