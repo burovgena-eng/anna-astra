@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -39,6 +40,33 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
+      - name: Save current version's static chunks
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-static
+          path: out/_next/static
+          retention-days: 7
+
+      - name: Keep chunks for cached pages from recent releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          workflow=deploy-pages.yml
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?status=success&branch=main&per_page=3" --jq '.workflow_runs[].id')
+          for run in $runs; do
+            previous=$(mktemp -d)
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name next-static --dir "$previous/static"; then
+              cp -an "$previous/static/." out/_next/static/
+            elif gh run download "$run" --repo "$GITHUB_REPOSITORY" --name github-pages --dir "$previous/pages"; then
+              mkdir "$previous/extracted"
+              tar -xf "$previous/pages/artifact.tar" -C "$previous/extracted" ./_next/static
+              cp -an "$previous/extracted/_next/static/." out/_next/static/
+            else
+              echo "Static chunks for release $run are unavailable."
+            fi
+          done
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
