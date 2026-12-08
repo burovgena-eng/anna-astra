@@ -342,9 +342,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
 
   const engine = new Engine({
     canvas, fov: 45, background: 0x050309, exposure: 0.82,
+    dpr: MOBILE ? 1 : undefined,
     shadows: !MOBILE,
     post: (MOBILE
-      ? { ao: false, depthTexture: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8 }, tone: 'agx', vignette: { offset: 0.26, darkness: 0.74 }, noise: 0.04 }
+      ? { ao: false, depthTexture: false, smaa: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8 }, tone: 'agx', vignette: { offset: 0.26, darkness: 0.74 }, noise: 0.04 }
       : { ao: { intensity: 3.0, aoRadius: 1.4, distanceFalloff: 1.1 }, depthTexture: true,
           bloom: { intensity: 1.0, luminanceThreshold: 0.78, mipmapBlur: true, radius: 0.72 }, tone: 'agx',
           vignette: { offset: 0.26, darkness: 0.8 }, noise: 0.05,

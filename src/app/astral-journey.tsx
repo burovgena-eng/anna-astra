@@ -137,6 +137,10 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     let disposed = false;
     let gestureLocked = false;
     let lastWheel = -Infinity;
+    let touchY: number | undefined;
+    let touchLocked = false;
+    let readUntil = 0;
+    const coarsePointer = matchMedia('(pointer: coarse)');
 
     const render = (time: number) => {
       frame = 0;
@@ -147,6 +151,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       }
       const progress = (currentScroll - top) / travel;
       const p = playback(progress, time);
+      if (coarsePointer.matches && p === .608 && last !== .608) readUntil = time + 1400;
       const active = progress >= 0 && progress < 1;
       if (active) frame = requestAnimationFrame(render);
       if (p === last && (!active || p >= .952 || time - lastPaint < 34)) return;
@@ -220,6 +225,24 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       }
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(render); };
+    const onStageTouchStart = (event: TouchEvent) => {
+      touchY = event.touches.length === 1 ? event.touches[0].clientY : undefined;
+      touchLocked = performance.now() < readUntil || (last >= 0 && isJourneyTransition(last));
+    };
+    const onStageTouchMove = (event: TouchEvent) => {
+      if (!coarsePointer.matches || media.matches || touchY === undefined || event.touches.length !== 1) return;
+      const nextY = event.touches[0].clientY;
+      const delta = touchY - nextY;
+      touchY = nextY;
+      if (touchLocked || !delta) return;
+      const current = (scrollY - top) / travel;
+      const target = current + delta / travel;
+      const stop = nextJourneyStop(current, target);
+      if (stop !== undefined) touchLocked = true;
+      const position = top + (stop ?? target) * travel;
+      scrollTo({ top: delta > 0 ? Math.ceil(position) : Math.floor(position), behavior: 'instant' });
+      schedule();
+    };
     const onStageWheel = (event: WheelEvent) => {
       if (media.matches || event.ctrlKey || event.shiftKey || !event.deltaY || !event.cancelable) return;
       const current = (scrollY - top) / travel;
@@ -284,6 +307,8 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     observer.observe(stage);
     addEventListener('scroll', schedule, { passive: true });
     stage.addEventListener('wheel', onStageWheel, { passive: false });
+    stage.addEventListener('touchstart', onStageTouchStart, { passive: true });
+    stage.addEventListener('touchmove', onStageTouchMove, { passive: true });
     media.addEventListener('change', measure);
     void document.fonts.ready.then(() => {
       layout = undefined;
@@ -295,6 +320,8 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       root.removeAttribute('data-live');
       removeEventListener('scroll', schedule);
       stage.removeEventListener('wheel', onStageWheel);
+      stage.removeEventListener('touchstart', onStageTouchStart);
+      stage.removeEventListener('touchmove', onStageTouchMove);
       media.removeEventListener('change', measure);
       observer.disconnect();
       cancelAnimationFrame(frame);

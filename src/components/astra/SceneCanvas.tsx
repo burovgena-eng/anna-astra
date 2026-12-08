@@ -61,7 +61,6 @@ export default function SceneCanvas({ worldRef, onReady, onFail }: SceneCanvasPr
       id="sky"
       ref={canvasRef}
       aria-hidden="true"
-      style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', zIndex: 0, pointerEvents: 'none' }}
     />
   );
 }
