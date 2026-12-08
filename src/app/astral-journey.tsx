@@ -140,6 +140,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     let touchY: number | undefined;
     let touchLocked = false;
     let readUntil = 0;
+    let lastPlayback = 0;
     const coarsePointer = matchMedia('(pointer: coarse)');
 
     const render = (time: number) => {
@@ -151,7 +152,11 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       }
       const progress = (currentScroll - top) / travel;
       const p = playback(progress, time);
-      if (coarsePointer.matches && p === .608 && last !== .608) readUntil = time + 1400;
+      if (p !== lastPlayback && p > 0 && p < 1 && !isJourneyTransition(p)) {
+        readUntil = time + 1500;
+        gestureLocked = true;
+      }
+      lastPlayback = p;
       const active = progress >= 0 && progress < 1;
       if (active) frame = requestAnimationFrame(render);
       if (p === last && (!active || p >= .952 || time - lastPaint < 34)) return;
@@ -250,7 +255,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       const now = performance.now();
       const continuing = now - lastWheel < 160;
       lastWheel = now;
-      if ((last >= 0 && isJourneyTransition(last)) || (gestureLocked && continuing)) {
+      if (now < readUntil || (last >= 0 && isJourneyTransition(last)) || (gestureLocked && continuing)) {
         event.preventDefault();
         gestureLocked = true;
         return;
