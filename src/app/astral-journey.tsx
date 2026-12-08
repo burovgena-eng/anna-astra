@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { paintCardBack } from '@/lib/astra/card-back';
-import { createJourneyPlayback, isJourneyTransition, nextJourneyStop, JUMP_OUT_START, JOURNEY_HEADER_START, RUNE_REWRITE_END, RUNE_REWRITE_START, STAR_TEXT_SETTLED, phase } from './journey-motion';
+import { createJourneyPlayback, isJourneyTransition, nextJourneyStop, nextJourneySwipeStop, JUMP_OUT_START, JOURNEY_HEADER_START, RUNE_REWRITE_END, RUNE_REWRITE_START, STAR_TEXT_SETTLED, phase } from './journey-motion';
 import { paintAssembly, paintRuneAtmosphere, paintRuneRewrite, prepareJourneyParticles } from './journey-particles';
 import './astral-journey.css';
 
@@ -141,11 +141,27 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     let touchLocked = false;
     let readUntil = 0;
     let lastPlayback = 0;
+    let mobileProgress: number | undefined;
+    let nativeTouchAt = -Infinity;
+    let pinnedTouchStop: number | undefined;
     const coarsePointer = matchMedia('(pointer: coarse)');
 
     const render = (time: number) => {
       frame = 0;
-      const currentScroll = scrollY;
+      let currentScroll = scrollY;
+      if (coarsePointer.matches && !media.matches && time - nativeTouchAt < 700) {
+        const progress = (currentScroll - top) / travel;
+        const stop = pinnedTouchStop ?? (mobileProgress === undefined ? undefined : nextJourneyStop(mobileProgress, progress));
+        if (stop !== undefined) {
+          pinnedTouchStop = stop;
+          const target = Math.round(top + stop * travel);
+          if (currentScroll !== target) {
+            scrollTo({ top: target, behavior: 'instant' });
+            currentScroll = target;
+          }
+        }
+      }
+      mobileProgress = (currentScroll - top) / travel;
       root.toggleAttribute('data-live', !media.matches && currentScroll >= top && currentScroll < top + travel * JOURNEY_HEADER_START);
       if (media.matches || currentScroll < top - height || currentScroll > top + travel + height) {
         return;
@@ -206,6 +222,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
         };
         Object.entries(values).forEach(([name, value]) => stage.style.setProperty(name, String(value)));
         stage.dataset.beat = p < .307 ? 'stars' : p < .529 ? 'flip' : p < RUNE_REWRITE_START ? 'tarot' : p < RUNE_REWRITE_END ? 'letters' : p < .924 ? 'runes' : 'exit';
+        stage.toggleAttribute('data-transitioning', isJourneyTransition(p));
       }
       const cardTransition = p >= .307 && p <= .609;
       if (!cardTransition) backdropPainted = false;
@@ -230,21 +247,27 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       }
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(render); };
+    const trackNativeTouch = (event: TouchEvent) => {
+      if (!coarsePointer.matches || media.matches || event.touches.length !== 1) return;
+      if (event.type === 'touchstart') pinnedTouchStop = undefined;
+      nativeTouchAt = event.target instanceof Node && stage.contains(event.target) ? -Infinity : performance.now();
+    };
     const onStageTouchStart = (event: TouchEvent) => {
       touchY = event.touches.length === 1 ? event.touches[0].clientY : undefined;
-      touchLocked = performance.now() < readUntil || (last >= 0 && isJourneyTransition(last));
+      touchLocked = performance.now() < readUntil || isJourneyTransition(lastPlayback);
     };
     const onStageTouchMove = (event: TouchEvent) => {
       if (!coarsePointer.matches || media.matches || touchY === undefined || event.touches.length !== 1) return;
       const nextY = event.touches[0].clientY;
       const delta = touchY - nextY;
-      touchY = nextY;
-      if (touchLocked || !delta) return;
-      const current = (scrollY - top) / travel;
-      const target = current + delta / travel;
-      const stop = nextJourneyStop(current, target);
-      if (stop !== undefined) touchLocked = true;
-      const position = top + (stop ?? target) * travel;
+      if (touchLocked || Math.abs(delta) < 28) return;
+      const stop = nextJourneySwipeStop(lastPlayback, delta);
+      if (stop === undefined) return;
+      touchLocked = true;
+      const navHeight = document.querySelector<HTMLElement>('.nav')?.offsetHeight ?? 0;
+      const position = stop >= 1
+        ? top + root.offsetHeight - navHeight
+        : stop < 0 ? Math.min(scrollY, top) - height * .6 : top + stop * travel;
       scrollTo({ top: delta > 0 ? Math.ceil(position) : Math.floor(position), behavior: 'instant' });
       schedule();
     };
@@ -311,6 +334,8 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     observer.observe(document.body);
     observer.observe(stage);
     addEventListener('scroll', schedule, { passive: true });
+    addEventListener('touchstart', trackNativeTouch, { passive: true });
+    addEventListener('touchmove', trackNativeTouch, { passive: true });
     stage.addEventListener('wheel', onStageWheel, { passive: false });
     stage.addEventListener('touchstart', onStageTouchStart, { passive: true });
     stage.addEventListener('touchmove', onStageTouchMove, { passive: true });
@@ -324,6 +349,8 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       disposed = true;
       root.removeAttribute('data-live');
       removeEventListener('scroll', schedule);
+      removeEventListener('touchstart', trackNativeTouch);
+      removeEventListener('touchmove', trackNativeTouch);
       stage.removeEventListener('wheel', onStageWheel);
       stage.removeEventListener('touchstart', onStageTouchStart);
       stage.removeEventListener('touchmove', onStageTouchMove);
