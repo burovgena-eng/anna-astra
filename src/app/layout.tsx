@@ -1,6 +1,15 @@
 import type { Metadata, Viewport } from "next";
+import type { CSSProperties } from "react";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
+
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+const assetStyles = {
+  "--astra-grain": `url("${basePath}/astra/grain.png")`,
+  "--astra-tarot-star": `url("${basePath}/astra/tarot-star.webp")`,
+  "--astra-tarot-wide": `url("${basePath}/astra/tarot-spread-wide.webp")`,
+  "--astra-tarot-portrait": `url("${basePath}/astra/tarot-spread-portrait.webp")`,
+} as CSSProperties;
 
 export const metadata: Metadata = {
   title: "Anna Astra — астролог · таро · руны",
@@ -9,7 +18,7 @@ export const metadata: Metadata = {
   keywords: ["астролог", "таро", "руны", "натальная карта", "Анна Астра", "консультация"],
   authors: [{ name: "Anna Astra" }],
   icons: {
-    icon: "/favicon.svg",
+    icon: `${basePath}/favicon.svg`,
   },
   openGraph: {
     title: "Anna Astra — загляните внутрь, ответ уже там",
@@ -35,11 +44,11 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500;1,600&family=Manrope:wght@300;400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400..700&family=Literata:ital,opsz,wght@0,7..72,400..600;1,7..72,400..600&family=Onest:wght@400..700&family=Prata&display=swap"
           rel="stylesheet"
         />
       </head>
-      <body className="antialiased">
+      <body className="antialiased" style={assetStyles}>
         {children}
         <Toaster />
       </body>

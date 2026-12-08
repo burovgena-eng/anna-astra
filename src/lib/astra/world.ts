@@ -1,47 +1,17 @@
 // Anna Astra — scene "Immersion". Realistic room: wooden floor, plastered walls,
-// window with a moon ray (raymarched volumetric), living candle flames,
+// window with a moon ray (raymarched volumetric), focused lighting on the cards,
 // volumetric fbm fog, fine dust in the light beam.
 // Volumetric effect is a port of src/core/volumetric.js from Dioramas (MIT).
 // Diorama: user-made GLB (fortune-teller table with a crystal ball), its ball
 // is aligned with the scene's glass sphere + cosmos shader.
 import * as THREE from 'three';
+import { drawOrnamentFrame, paintCardBack } from './card-back';
 import { Effect, EffectAttribute, BlendFunction } from 'postprocessing';
 import { Engine, studioEnvironment, prepModel, smooth, reportStatus, type PostOptions } from './engine';
+import { createRuneGlow } from './rune-glow';
+import { createCrystal, CRYSTAL_CENTER } from './sphere-surface';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
-
-/* ---- cosmos inside the ball ---- */
-const COSMOS_VERT = 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }';
-const COSMOS_FRAG = [
-  'varying vec3 vDir;',
-  'uniform float uTime; uniform float uOpacity; uniform float uVivid;',
-  'float hash(vec3 p){ p = fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }',
-  'float noise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);',
-  '  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x), mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x), f.y),',
-  '             mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x), mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x), f.y), f.z); }',
-  'float fbm(vec3 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*noise(p); p*=2.03; a*=0.5; } return v; }',
-  'void main(){',
-  '  vec3 d = normalize(vDir);',
-  '  float n = fbm(d*2.6 + vec3(0.0, uTime*0.02, 0.0));',
-  '  float n2 = fbm(d*5.2 - vec3(uTime*0.014, 0.0, 0.0));',
-  '  vec3 col = mix(vec3(0.03,0.02,0.08), vec3(0.30,0.23,0.52), smoothstep(0.32,0.85,n));',
-  '  col = mix(col, vec3(0.82,0.66,0.36), smoothstep(0.70,0.95,n2)*0.5);',
-  '  vec3 g = d*240.0;',
-  '  float s = step(0.9972, hash(floor(g)));',
-  '  float tw = 0.8 + 0.2*sin(uTime*1.2 + hash(floor(g)+7.0)*40.0);',
-  '  col += s*tw*vec3(0.92,0.87,0.72);',
-  '  gl_FragColor = vec4(col*uVivid, uOpacity);',
-  '}',
-].join('\n');
-
-function radialTexture(inner: string, outer: string, size = 256) {
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  const x = c.getContext('2d')!;
-  const g = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, inner); g.addColorStop(1, outer);
-  x.fillStyle = g; x.fillRect(0, 0, size, size);
-  return new THREE.CanvasTexture(c);
-}
 
 function woodTexture() {
   const S = 1024;
@@ -111,31 +81,6 @@ function velvetTexture() {
   return t;
 }
 
-function flameTexture() {
-  const S = 128;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d')!;
-  const g = x.createRadialGradient(S / 2, S * 0.62, 4, S / 2, S * 0.55, S * 0.55);
-  g.addColorStop(0, 'rgba(255,240,200,1)');
-  g.addColorStop(0.35, 'rgba(255,180,80,0.9)');
-  g.addColorStop(0.7, 'rgba(255,120,30,0.4)');
-  g.addColorStop(1, 'rgba(255,90,20,0)');
-  x.fillStyle = g;
-  x.beginPath();
-  x.ellipse(S / 2, S * 0.55, S * 0.22, S * 0.4, 0, 0, Math.PI * 2);
-  x.fill();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function drawOrnamentFrame(x: CanvasRenderingContext2D, w: number, h: number) {
-  x.strokeStyle = '#C9A96A'; x.lineWidth = 3; x.strokeRect(20, 20, w - 40, h - 40);
-  x.strokeStyle = 'rgba(201,169,106,.55)'; x.lineWidth = 1.5; x.strokeRect(34, 34, w - 68, h - 68);
-  x.strokeStyle = '#E9CF9C'; x.lineWidth = 2;
-  ([[20, 20, 1, 1], [w - 20, 20, -1, 1], [20, h - 20, 1, -1], [w - 20, h - 20, -1, -1]] as const).forEach(k => {
-    x.beginPath(); x.moveTo(k[0] + 34 * k[2], k[1]); x.lineTo(k[0], k[1]); x.lineTo(k[0], k[1] + 34 * k[3]); x.stroke();
-  });
-}
 
 function makeCardFaceTexture(idx: number) {
   const w = 512, h = 864;
@@ -182,33 +127,7 @@ function makeCardFaceTexture(idx: number) {
 }
 
 function makeCardBackTexture() {
-  const w = 512, h = 864;
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d')!;
-  x.fillStyle = '#10131f'; x.fillRect(0, 0, w, h);
-  const vg = x.createRadialGradient(w / 2, h / 2, 60, w / 2, h / 2, 540);
-  vg.addColorStop(0, 'rgba(216,183,118,.10)'); vg.addColorStop(1, 'rgba(0,0,0,0)');
-  x.fillStyle = vg; x.fillRect(0, 0, w, h);
-  drawOrnamentFrame(x, w, h);
-  const cx = w / 2, cy = h / 2;
-  x.strokeStyle = 'rgba(233,207,156,.85)'; x.lineWidth = 2;
-  x.beginPath(); x.arc(cx, cy, 150, 0, Math.PI * 2); x.stroke();
-  x.beginPath(); x.arc(cx, cy, 110, 0, Math.PI * 2); x.stroke();
-  x.lineWidth = 1.2;
-  for (let i = 0; i < 24; i++) {
-    const aa = i / 24 * Math.PI * 2;
-    x.beginPath(); x.moveTo(cx + Math.cos(aa) * 110, cy + Math.sin(aa) * 110); x.lineTo(cx + Math.cos(aa) * 150, cy + Math.sin(aa) * 150); x.stroke();
-  }
-  x.fillStyle = 'rgba(233,207,156,.9)';
-  for (let i = 0; i < 8; i++) {
-    const aa = i / 8 * Math.PI * 2, L = i % 2 ? 58 : 96;
-    x.beginPath(); x.moveTo(cx, cy);
-    x.lineTo(cx + Math.cos(aa - 0.1) * L, cy + Math.sin(aa - 0.1) * L);
-    x.lineTo(cx + Math.cos(aa) * L * 1.12, cy + Math.sin(aa) * L * 1.12);
-    x.lineTo(cx + Math.cos(aa + 0.1) * L, cy + Math.sin(aa + 0.1) * L);
-    x.closePath(); x.fill();
-  }
-  x.beginPath(); x.arc(cx, cy, 16, 0, Math.PI * 2); x.fill();
+  const c = paintCardBack();
   const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -268,6 +187,7 @@ uniform float uNoiseScale;
 uniform float uMaxDist;
 uniform vec3 uWind;
 uniform float uFloorY;
+uniform float uRoomFade;
 float vhash(vec3 p){ p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec3 x){
   vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
@@ -275,6 +195,10 @@ float vnoise(vec3 x){
              mix(mix(vhash(i + vec3(0,0,1)), vhash(i + vec3(1,0,1)), f.x), mix(vhash(i + vec3(0,1,1)), vhash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+  if (uCount == 0) {
+    outputColor = inputColor;
+    return;
+  }
   vec4 clip = vec4(uv * 2. - 1., depth * 2. - 1., 1.);
   vec4 vp = uProjInv * clip; vp /= vp.w;
   vec3 wp = (uCamWorld * vec4(vp.xyz, 1.)).xyz;
@@ -282,16 +206,33 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   vec3 rd = wp - ro;
   float len = min(length(rd), uMaxDist);
   rd = normalize(rd);
+  vec3 fromCrystal = ro - vec3(0.0, 0.2, 0.0);
+  float crystalB = dot(fromCrystal, rd);
+  float crystalH = crystalB * crystalB - dot(fromCrystal, fromCrystal) + 1.02 * 1.02;
+  if (crystalH > 0.0 && crystalB < 0.0) {
+    float crystalEntry = -crystalB - sqrt(crystalH);
+    if (crystalEntry > 0.0) {
+      float silhouetteFade = smoothstep(0.0, 0.26, crystalH);
+      len = mix(len, min(len, crystalEntry), silhouetteFade);
+    }
+  }
   const int STEPS = 28;
   float stepL = len / float(STEPS);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 acc = vec3(0.);
+  float transmittance = 1.0;
   for (int i = 0; i < STEPS; i++) {
     float t = (float(i) + jitter) * stepL;
     vec3 p = ro + rd * t;
     vec3 q = p * uNoiseScale + uWind * uTime;
     float n = vnoise(q) * 0.65 + vnoise(q * 2.7 + 7.1) * 0.35;
-    float dens = uDensity * mix(1.0, n * n * 2.4, uNoise) * smoothstep(uFloorY - 0.2, uFloorY + 0.6, p.y);
+    float foregroundClearance = 1.0 - smoothstep(-1.1, 1.65, p.z);
+    float dens = uDensity * mix(1.0, n * n * 2.4, uNoise) * smoothstep(uFloorY - 0.2, uFloorY + 0.6, p.y) * foregroundClearance;
+    float lowMist = exp(-max(p.y - uFloorY, 0.0) * 1.6);
+    float distant = smoothstep(1.0, 6.0, t);
+    float extinction = (0.024 + lowMist * 0.24) * (0.45 + n) * distant * uRoomFade;
+    float scatter = 1.0 - exp(-extinction * stepL);
+    acc += vec3(0.039, 0.038, 0.066) * scatter * transmittance;
     for (int l = 0; l < 4; l++) {
       if (l >= uCount) break;
       vec3 dv = p - uLPos[l];
@@ -299,10 +240,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       float c = dot(dv / dist, uLDir[l]);
       float cone = smoothstep(uLCone[l].x, uLCone[l].y, c);
       float att = 1.0 / (1.0 + dist * dist * uLRange[l]);
-      acc += uLCol[l] * cone * att * dens * stepL;
+      acc += uLCol[l] * cone * att * dens * stepL * transmittance;
     }
+    transmittance *= 1.0 - scatter;
   }
-  outputColor = vec4(inputColor.rgb + acc, inputColor.a);
+  outputColor = vec4(inputColor.rgb * transmittance + acc, inputColor.a);
 }`;
 
 class VolumetricSpotEffect extends Effect {
@@ -334,6 +276,7 @@ class VolumetricSpotEffect extends Effect {
         ['uMaxDist', new THREE.Uniform(maxDist)],
         ['uWind', new THREE.Uniform(new THREE.Vector3(...wind))],
         ['uFloorY', new THREE.Uniform(floorY)],
+        ['uRoomFade', new THREE.Uniform(1)],
       ]),
     });
     this.camera = camera;
@@ -344,6 +287,10 @@ class VolumetricSpotEffect extends Effect {
     return this;
   }
 
+  setRoomFade(fade: number) {
+    this.uniforms.get('uRoomFade')!.value = fade;
+  }
+
   update(): void {
     const u = this.uniforms;
     const cam = this.camera;
@@ -351,7 +298,7 @@ class VolumetricSpotEffect extends Effect {
     (u.get('uCamWorld') as THREE.Uniform<THREE.Matrix4>).value.copy(cam.matrixWorld);
     (u.get('uCamPos') as THREE.Uniform<THREE.Vector3>).value.setFromMatrixPosition(cam.matrixWorld);
     (u.get('uTime') as THREE.Uniform<number>).value += 1 / 60;
-    const n = Math.min(4, this.lights.length);
+    const n = this.lights.some(({ light }) => light.intensity > 0) ? Math.min(4, this.lights.length) : 0;
     (u.get('uCount') as THREE.Uniform<number>).value = n;
     for (let i = 0; i < n; i++) {
       const it = this.lights[i];
@@ -373,6 +320,7 @@ class VolumetricSpotEffect extends Effect {
 
 export interface AstraWorld {
   setProgress: (p: number) => void;
+  setPaused: (paused: boolean) => void;
   dispose: () => void;
   /** resolves when the diorama model finished loading (success or fallback) */
   whenReady: Promise<void>;
@@ -381,8 +329,9 @@ export interface AstraWorld {
 export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => void } = {}): AstraWorld {
   reportStatus('✓ сборка сцены…');
   const MOBILE = innerWidth < 760;
+  const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let moonSpot: THREE.SpotLight;
-  let candleSpot: THREE.SpotLight;
+  let volume: VolumetricSpotEffect | undefined;
 
   let resolveReady!: () => void;
   const whenReady = new Promise<void>(res => { resolveReady = res; });
@@ -400,10 +349,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
           bloom: { intensity: 1.0, luminanceThreshold: 0.78, mipmapBlur: true, radius: 0.72 }, tone: 'agx',
           vignette: { offset: 0.26, darkness: 0.8 }, noise: 0.05,
           extra: (camera) => {
-            const vol = new VolumetricSpotEffect(camera, { density: 0.11, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -1.7 });
-            vol.add(moonSpot, { scale: 0.018, range: 0.02, softness: 0.2 });
-            vol.add(candleSpot, { scale: 0.02, range: 0.06, softness: 0.35 });
-            return [vol];
+            volume = new VolumetricSpotEffect(camera, { density: 0.13, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -1.7 });
+            volume.add(moonSpot, { scale: 0.047, range: 0.026, softness: 0.27 });
+            return [volume];
           } }) as PostOptions,
   });
   const { scene, camera, renderer } = engine;
@@ -417,35 +365,28 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   });
   scene.environment = envTex;
   reportStatus('✓ PMREM-свет (студия)');
-  scene.fog = new THREE.FogExp2(0x050309, 0.055);
+  scene.fog = new THREE.FogExp2(0x080712, 0.078);
   camera.position.set(0, 0.85, 7.2);
 
-  /* darkness-first: почти чёрный фон, свет оставляем только точками — свеча, лунный луч */
-  scene.add(new THREE.AmbientLight(0x1f1930, 0.3));
-  const candle = new THREE.PointLight(0xffb45e, 55, 14, 2);
-  candle.position.set(-2.6, -0.55, 1.9);
-  candle.castShadow = !MOBILE;
-  candle.shadow.mapSize.set(1024, 1024);
-  candle.shadow.bias = -0.002;
-  scene.add(candle);
-  const rim = new THREE.PointLight(0x8f7bff, 13, 16, 2);
-  rim.position.set(2.6, 2.2, -2.4);
-  scene.add(rim);
-  /* mystic light: violet breathing above the ball */
-  const mystic = new THREE.PointLight(0x9a7bff, 0, 9, 2);
-  mystic.position.set(0, 0.9, 0.5);
-  scene.add(mystic);
+  scene.add(new THREE.HemisphereLight(0xb9afc5, 0x242037, 0.62));
 
-  moonSpot = new THREE.SpotLight(0xaab8ff, 88, 22, 0.17, 0.6, 1.2);
-  moonSpot.position.set(3.4, 4.8, -1.6);
-  moonSpot.target.position.set(0.2, -0.3, 0.3);
-  moonSpot.castShadow = !MOBILE;
-  moonSpot.shadow.mapSize.set(1024, 1024);
-  scene.add(moonSpot, moonSpot.target);
-  candleSpot = new THREE.SpotLight(0xffa64d, 40, 9, 0.6, 0.75, 1.8);
-  candleSpot.position.set(-2.5, 0.4, 1.7);
-  candleSpot.target.position.set(0.4, -1.2, 0.3);
-  scene.add(candleSpot, candleSpot.target);
+  const spot = (color: number, power: number, angle: number, from: [number, number, number], to: [number, number, number]) => {
+    const light = new THREE.SpotLight(color, power, 14, angle, 0.92, 2);
+    light.position.set(...from);
+    light.target.position.set(...to);
+    scene.add(light, light.target);
+    return light;
+  };
+  const mainCardPower = 76;
+  const deckPower = 46;
+  const spherePower = 49;
+  const runeFillPower = 32;
+  const moonPower = 24;
+  const cardKey = spot(0xffdfaa, mainCardPower, 0.29, [3.8, 1.65, 2.45], [1.55, -0.25, 0.2]);
+  const deckKey = spot(0xe9c5a5, deckPower, 0.24, [-3.35, 1.25, 1.9], [-1.52, -0.72, 0.25]);
+  const sphereKey = spot(0xdcd1ff, spherePower, 0.31, [-1.65, 1.95, 2.7], [0, 0.32, 0.1]);
+  const runeFill = spot(0xd9c8b7, runeFillPower, 0.49, [0, 1.45, 4.8], [0, -0.83, 1.35]);
+  moonSpot = spot(0xa6b6ff, moonPower, 0.16, [3.8, 3.15, -7.9], [0.2, 0.45, 0.1]);
 
   /* ---- room ---- */
   const room = new THREE.Group();
@@ -462,6 +403,23 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
     });
   });
 
+  // Both surfaces share a soft contact shadow at the room junction.
+  const shadeRoomCorners = (mat: THREE.MeshStandardMaterial) => {
+    mat.onBeforeCompile = shader => {
+      shader.vertexShader = 'varying vec3 vRoomPosition;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvRoomPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      );
+      shader.fragmentShader = 'varying vec3 vRoomPosition;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `float corner = min(abs(vRoomPosition.x + 9.5), abs(vRoomPosition.z + 8.4));
+         float join = length(vec2(corner, vRoomPosition.y + 1.62));
+         outgoingLight = mix(vec3(0.006, 0.006, 0.012), outgoingLight, smoothstep(0.08, 1.45, join));
+         #include <opaque_fragment>`,
+      );
+    };
+  };
+
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 22),
     new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.65, metalness: 0.05 }),
@@ -473,7 +431,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
 
   const wallBack = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 11),
-    new THREE.MeshStandardMaterial({ map: plasterTexture('#2a2338', 'rgba(90,70,150,'), roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0x807986, map: plasterTexture('#2a2338', 'rgba(90,70,150,'), roughness: 0.95 }),
   );
   wallBack.position.set(0, 3.2, -8.4);
   wallBack.receiveShadow = true;
@@ -481,20 +439,67 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
 
   const wallLeft = new THREE.Mesh(
     new THREE.PlaneGeometry(18, 11),
-    new THREE.MeshStandardMaterial({ map: plasterTexture('#322a4a', 'rgba(110,90,190,'), roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0x807986, map: plasterTexture('#322a4a', 'rgba(110,90,190,'), roughness: 0.95 }),
   );
   wallLeft.rotation.y = Math.PI / 2;
   wallLeft.position.set(-9.5, 3.2, -2.8);
   wallLeft.receiveShadow = true;
   room.add(wallLeft); reg(wallLeft);
+  shadeRoomCorners(floor.material);
+  shadeRoomCorners(wallBack.material);
+  shadeRoomCorners(wallLeft.material);
 
-  const win = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.7, 2.3),
-    new THREE.MeshBasicMaterial({ color: 0x6a7a9c, transparent: true, opacity: 0.4 }),
-  );
-  win.rotation.y = -Math.PI / 2;
-  win.position.set(7.9, 2.3, -2.6);
-  room.add(win);
+  const alcove = new THREE.Group();
+  alcove.position.set(3.8, 2.05, -8.17);
+  room.add(alcove);
+  const trim = new THREE.MeshStandardMaterial({ color: 0x30243b, roughness: 0.82 });
+  const windowShape = new THREE.Shape();
+  windowShape.moveTo(-1.16, -1.65);
+  windowShape.lineTo(1.16, -1.65);
+  windowShape.lineTo(1.16, 0.65);
+  windowShape.absarc(0, 0.65, 1.16, 0, Math.PI, false);
+  windowShape.closePath();
+  const night = new THREE.Mesh(new THREE.ShapeGeometry(windowShape, 48), new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: 1 } },
+    transparent: true,
+    vertexShader: `
+      varying vec2 vWindow;
+      void main() {
+        vWindow = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vWindow;
+      uniform float uOpacity;
+      void main() {
+        vec2 p = vWindow;
+        float moon = length(p - vec2(-0.31, 0.89));
+        float horizon = 1.0 - smoothstep(0.0, 1.7, abs(p.y + 0.7));
+        vec3 color = mix(vec3(0.026, 0.032, 0.077), vec3(0.085, 0.10, 0.19), horizon);
+        color += exp(-moon * 4.2) * vec3(0.24, 0.29, 0.53);
+        color += (1.0 - smoothstep(0.137, 0.146, moon)) * vec3(0.71, 0.76, 0.95);
+        float cloud = sin(p.x * 2.9 + p.y * 8.0) * 0.12 + sin(p.x * 5.2) * 0.05;
+        color *= 1.0 - 0.55 * exp(-abs(p.y - cloud + 0.23) * 14.0);
+        gl_FragColor = vec4(color, uOpacity);
+      }
+    `,
+  }));
+  alcove.add(night);
+  const archCurve = new THREE.EllipseCurve(0, 0.65, 1.19, 1.19, 0, Math.PI);
+  const archPath = new THREE.CatmullRomCurve3(archCurve.getPoints(32).map(p => new THREE.Vector3(p.x, p.y, 0.05)));
+  alcove.add(new THREE.Mesh(new THREE.TubeGeometry(archPath, 48, 0.065, 8, false), trim));
+  const beam = (w: number, h: number, depth: number, x: number, y: number) => {
+    const piece = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), trim);
+    piece.position.set(x, y, depth / 2);
+    alcove.add(piece);
+  };
+  beam(0.14, 2.34, 0.18, -1.19, -0.5);
+  beam(0.14, 2.34, 0.18, 1.19, -0.5);
+  beam(2.68, 0.15, 0.46, 0, -1.67);
+  beam(0.07, 3.38, 0.11, 0, 0.04);
+  beam(2.36, 0.08, 0.11, 0, 0.28);
+  reg(alcove);
 
   const table = new THREE.Mesh(
     new THREE.CylinderGeometry(4.4, 4.6, 0.28, 64),
@@ -513,23 +518,6 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   cloth.receiveShadow = true;
   room.add(cloth); reg(cloth);
 
-  const waxMat = new THREE.MeshStandardMaterial({ color: 0xd9cdb4, roughness: 0.7 });
-  const flameTex = flameTexture();
-  const flames: Array<{ sp: THREE.Sprite; ph: number }> = [];
-  ([[-3.1, 1.2, 0.34], [2.75, 1.75, 0.26]] as const).forEach((d, i) => {
-    const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, d[2], 16), waxMat);
-    wax.position.set(d[0], -1.34 + d[2] / 2, d[1]);
-    wax.castShadow = true;
-    room.add(wax); reg(wax);
-    const fl = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: flameTex, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    fl.scale.set(0.16, 0.34, 1);
-    fl.position.set(d[0], -1.34 + d[2] + 0.15, d[1]);
-    room.add(fl);
-    flames.push({ sp: fl, ph: i * 2.4 });
-  });
-
   /* procedural props — hidden as soon as the author diorama arrives */
   const props = new THREE.Group();
   room.add(props);
@@ -542,69 +530,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   stand.castShadow = true;
   props.add(stand); reg(stand);
 
-  const cosmosMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.5 }, uVivid: { value: 0.7 } },
-    vertexShader: COSMOS_VERT, fragmentShader: COSMOS_FRAG,
-    side: THREE.BackSide, transparent: true, depthWrite: false,
-  });
-  const cosmos = new THREE.Mesh(new THREE.SphereGeometry(0.965, 64, 48), cosmosMat);
-  cosmos.position.set(0, 0.2, 0);
-  scene.add(cosmos);
-
-  /* glass: thin physical shell over the baked ball of the diorama.
-     No transmission here: transparent diorama materials would turn the ball milky. */
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd8e6ff, transparent: true, opacity: 0.16,
-    roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06,
-    envMapIntensity: 0.5, specularIntensity: 0.9, depthWrite: false,
-  });
-  const glass = new THREE.Mesh(new THREE.SphereGeometry(1.0, 64, 48), glassMat);
-  glass.scale.setScalar(1.02);
-  glass.position.set(0, 0.2, 0);
-  scene.add(glass);
-
-  /* living nebula: shader wisps over the baked ball */
-  const wispsMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.22 } },
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: 'varying vec3 vN; varying vec3 vP; void main(){ vN = normalize(normalMatrix*normal); vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: [
-      'varying vec3 vN; varying vec3 vP;',
-      'uniform float uTime; uniform float uOpacity;',
-      'float h3(vec3 p){ p = fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }',
-      'float n3(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);',
-      '  return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x), mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x), f.y),',
-      '             mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x), mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x), f.y), f.z); }',
-      'float fbm3(vec3 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*n3(p); p*=2.07; a*=0.5; } return v; }',
-      'void main(){',
-      '  vec3 d = normalize(vP);',
-      '  float w = fbm3(d*3.4 + vec3(uTime*0.045, -uTime*0.03, uTime*0.02));',
-      '  w = smoothstep(0.52, 0.92, w);',
-      '  float tw = 0.75 + 0.25*sin(uTime*1.4 + d.x*9.0 + d.y*7.0);',
-      '  vec3 col = mix(vec3(0.45, 0.30, 0.85), vec3(0.95, 0.78, 0.42), smoothstep(0.6, 0.95, w) * 0.55);',
-      '  gl_FragColor = vec4(col * w * tw, w * uOpacity * tw);',
-      '}',
-    ].join('\n'),
-  });
-  const wisps = new THREE.Mesh(new THREE.SphereGeometry(1.04, 48, 32), wispsMat);
-  wisps.position.set(0, 0.2, 0);
-  scene.add(wisps);
-
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: radialTexture('rgba(242,220,168,.5)', 'rgba(242,220,168,0)'),
-    transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending,
-  }));
-  halo.scale.set(2.6, 2.6, 1);
-  halo.position.set(0, 0.2, -0.5);
-  scene.add(halo);
-
-  const hl = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: radialTexture('rgba(255,246,228,.9)', 'rgba(255,246,228,0)', 128),
-    transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending,
-  }));
-  hl.scale.set(0.6, 0.6, 1);
-  hl.position.set(-0.45, 0.75, 0.72);
-  scene.add(hl);
+  const crystal = createCrystal(scene, renderer, MOBILE);
+  const crystalStart = performance.now();
 
   const cardSideMat = new THREE.MeshStandardMaterial({ color: 0x8a6d3a, roughness: 0.5, metalness: 0.35 });
   const cardBackMat = new THREE.MeshStandardMaterial({ map: makeCardBackTexture(), roughness: 0.55, metalness: 0.2 });
@@ -644,55 +571,75 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   reg(props);
 
   /* ---- DUST (fine motes in the moon beam) ---- */
-  const dustN = MOBILE ? 600 : 1700;
+  const dustN = MOBILE ? 360 : 1000;
   const dustGeo = new THREE.BufferGeometry();
   const dpos = new Float32Array(dustN * 3), dseed = new Float32Array(dustN), dsize = new Float32Array(dustN);
+  const beamPos = moonSpot.position;
+  const beamOffset = moonSpot.target.position.clone().sub(beamPos);
+  const beamLen = beamOffset.length();
+  const beamDir = beamOffset.normalize();
+  const beamSide = new THREE.Vector3().crossVectors(beamDir, new THREE.Vector3(0, 1, 0)).normalize();
+  const beamUp = new THREE.Vector3().crossVectors(beamSide, beamDir);
+  const mote = new THREE.Vector3();
   for (let i = 0; i < dustN; i++) {
-    dpos[i * 3] = (Math.random() * 2 - 1) * 7;
-    dpos[i * 3 + 1] = Math.random() * 3.6 - 1.5;
-    dpos[i * 3 + 2] = -5 + Math.random() * 7.5;
+    if (i < dustN * 0.72) {
+      const distance = Math.random() * (beamLen + 1);
+      const radius = Math.sqrt(Math.random()) * (0.18 + distance * 0.13);
+      const angle = Math.random() * Math.PI * 2;
+      mote.copy(beamPos).addScaledVector(beamDir, distance)
+        .addScaledVector(beamSide, radius * Math.cos(angle))
+        .addScaledVector(beamUp, radius * Math.sin(angle));
+    } else {
+      mote.set((Math.random() - 0.5) * 12, Math.random() * 4 - 1.3, Math.random() * 12 - 7);
+    }
+    mote.toArray(dpos, i * 3);
     dseed[i] = Math.random();
-    dsize[i] = 0.35 + Math.random() * 0.7;
+    dsize[i] = 0.25 + 0.85 * Math.pow(Math.random(), 3);
   }
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
   dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dseed, 1));
   dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dsize, 1));
-  const beamPos = new THREE.Vector3(3.4, 4.8, -1.6);
-  const beamTarget = new THREE.Vector3(0.2, -0.3, 0.3);
-  const beamDir = beamTarget.clone().sub(beamPos).normalize();
-  const beamLen = beamTarget.clone().sub(beamPos).length();
   const dustMat = new THREE.ShaderMaterial({
     uniforms: {
-      uTime: { value: 0 }, uPR: { value: Math.min(devicePixelRatio || 1, 2) },
+      uTime: { value: 0 }, uPR: { value: renderer.getPixelRatio() }, uFade: { value: 1 },
       uBeamPos: { value: beamPos }, uBeamDir: { value: beamDir }, uBeamLen: { value: beamLen },
     },
     vertexShader: [
       'attribute float aSeed; attribute float aSize;',
       'uniform float uTime; uniform float uPR;',
       'uniform vec3 uBeamPos; uniform vec3 uBeamDir; uniform float uBeamLen;',
-      'varying float vB;',
+      'varying float vB; varying float vWarm;',
       'void main(){',
       '  vec3 p = position;',
       '  float s = aSeed * 6.28318;',
-      '  p.x += sin(uTime * 0.10 + s) * 0.4;',
-      '  p.y += sin(uTime * 0.07 + s * 1.7) * 0.3;',
+      '  p.x += sin(uTime * 0.18 + s) * 0.24;',
+      '  p.y += sin(uTime * 0.12 + s * 1.7) * 0.17;',
+      '  p.z += cos(uTime * 0.13 + s) * 0.19;',
       '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
       '  gl_Position = projectionMatrix * mv;',
       '  vec3 pa = p - uBeamPos;',
       '  float tt = clamp(dot(pa, uBeamDir), 0.0, uBeamLen);',
       '  float dd = length(pa - uBeamDir * tt);',
-      '  float tw = 0.55 + 0.45 * sin(uTime * (1.5 + fract(aSeed * 13.0) * 2.0) + s);',
-      '  float nearFade = smoothstep(0.65, 2.0, -mv.z);',
-      '  vB = (0.30 + 0.70 * smoothstep(2.4, 0.1, dd)) * tw * nearFade;',
-      '  gl_PointSize = min(aSize * uPR * (30.0 / -mv.z), 11.0 * uPR);',
+      '  float tw = 0.83 + 0.17 * sin(uTime * (0.3 + aSeed * 0.7) + s);',
+      '  float nearFade = smoothstep(0.13, 1.05, -mv.z);',
+      '  float lit = 1.0 - smoothstep(0.1, 0.35 + tt * 0.16, dd);',
+      '  vec3 ray = normalize(p - cameraPosition);',
+      '  vec3 toBall = vec3(0.0, 0.2, 0.0) - cameraPosition;',
+      '  float silhouette = length(toBall - ray * max(0.0, dot(toBall, ray)));',
+      '  float clearGlass = smoothstep(1.05, 1.24, silhouette);',
+      '  vWarm = exp(-distance(p, vec3(1.75,-0.35,0.5)) * 0.85);',
+      '  vB = (0.025 + 0.52 * lit + vWarm * 0.12) * tw * nearFade * clearGlass;',
+      '  gl_PointSize = clamp(aSize * uPR * (18.0 / max(0.2, -mv.z)), 1.0, 6.0 * uPR);',
       '}',
     ].join('\n'),
     fragmentShader: [
-      'varying float vB;',
+      'varying float vB; varying float vWarm; uniform float uFade;',
       'void main(){',
       '  vec2 q = gl_PointCoord - 0.5;',
-      '  float a = smoothstep(0.5, 0.05, length(q)) * vB * 0.35;',
-      '  gl_FragColor = vec4(0.98, 0.93, 0.82, a);',
+      '  float r = length(q);',
+      '  float a = exp(-r * r * 22.0) * (1.0 - smoothstep(0.32, 0.5, r));',
+      '  vec3 color = mix(vec3(0.56,0.68,1.0), vec3(1.0,0.63,0.28), min(1.0, vWarm * 2.0));',
+      '  gl_FragColor = vec4(color, a * vB * uFade);',
       '}',
     ].join('\n'),
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -700,47 +647,98 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   const dust = new THREE.Points(dustGeo, dustMat);
   scene.add(dust);
 
-  /* ---- FOG (fbm billboards) ---- */
-  const fogShader = (alpha: number) => new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uAlpha: { value: alpha } },
-    transparent: true, depthWrite: false,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: [
-      'varying vec2 vUv;',
-      'uniform float uTime; uniform float uAlpha;',
-      'float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
-      'float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);',
-      '  return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }',
-      'float fbm2(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*n2(p); p*=2.1; a*=0.5; } return v; }',
-      'void main(){',
-      '  vec2 uv = vUv;',
-      '  float n = fbm2(uv * 3.2 + vec2(uTime * 0.03, -uTime * 0.012));',
-      '  n = n * 0.7 + fbm2(uv * 6.5 - vec2(uTime * 0.02, 0.0)) * 0.3;',
-      '  float edge = smoothstep(0.0, 0.28, uv.x) * smoothstep(1.0, 0.72, uv.x) * smoothstep(0.0, 0.32, uv.y) * smoothstep(1.0, 0.68, uv.y);',
-      '  float a = n * uAlpha * edge;',
-      '  vec3 col = mix(vec3(0.42, 0.38, 0.60), vec3(0.62, 0.55, 0.45), n);',
-      '  gl_FragColor = vec4(col, a);',
-      '}',
-    ].join('\n'),
+  /* ---- drifting smoke behind the diorama ---- */
+  const smokeMin = new THREE.Vector3(-15, -2.0, -8.38);
+  const smokeMax = new THREE.Vector3(15, 1.65, -3.2);
+  const smokeMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uMin: { value: smokeMin }, uMax: { value: smokeMax },
+      uTime: { value: 0 }, uFade: { value: 1 },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vWorld;
+      uniform vec3 uMin;
+      uniform vec3 uMax;
+      uniform float uTime;
+      uniform float uFade;
+
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1) * 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+
+      float noise(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+              mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+              mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+
+      void main() {
+        vec3 ray = normalize(vWorld - cameraPosition);
+        vec3 inverseRay = (step(vec3(0.0), ray) * 2.0 - 1.0) / max(abs(ray), vec3(0.0001));
+        vec3 exitDistances = max((uMin - vWorld) * inverseRay, (uMax - vWorld) * inverseRay);
+        float span = max(0.0, min(exitDistances.x, min(exitDistances.y, exitDistances.z)));
+        const int steps = 20;
+        float stride = span / float(steps);
+        float transmittance = 1.0;
+        vec3 scatter = vec3(0.0);
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+
+        for (int i = 0; i < steps; i++) {
+          vec3 p = vWorld + ray * (float(i) + jitter) * stride;
+          vec3 q = p * vec3(0.54, 1.5, 0.72) + vec3(-uTime * 0.18, -uTime * 0.08, uTime * 0.06);
+          float drift = noise(q * 0.66);
+          vec3 warped = q + vec3(drift * 1.8, drift * 1.25, 0.0);
+          float cloud = mix(noise(warped), noise(warped * 2.25 + 9.0), 0.27);
+          float tendril = smoothstep(0.37, 0.77, cloud);
+          float height = 1.0 - smoothstep(-1.22, 1.1 + (drift - 0.5) * 0.9, p.y);
+          float behind = 1.0 - smoothstep(-7.65, -3.25, p.z);
+          float density = (0.25 + tendril * 0.77) * height * behind;
+          float alpha = 1.0 - exp(-density * stride);
+          float lit = smoothstep(0.2, 4.7, p.x) * tendril;
+          vec3 color = mix(vec3(0.008, 0.008, 0.016), vec3(0.07, 0.074, 0.13), lit);
+          scatter += color * alpha * transmittance;
+          transmittance *= 1.0 - alpha;
+        }
+
+        float alpha = 1.0 - transmittance;
+        gl_FragColor = vec4(scatter / max(alpha, 0.0001), alpha * uFade);
+      }
+    `,
   });
-  const fogBillboards: Array<{ mesh: THREE.Mesh; mat: THREE.ShaderMaterial }> = [];
-  ([[-1.2, -0.85, -3.2, 10, 4.4, 0.05], [1.4, -1.0, -4.4, 12, 5, 0.045], [0.2, -1.2, -5.8, 14, 5.5, 0.04], [-2.6, -1.15, -2.0, 8, 3.5, 0.03], [2.8, -1.1, -2.4, 8, 3.5, 0.03]] as const).forEach(d => {
-    const mat = fogShader(d[5]);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(d[3], d[4]), mat);
-    m.position.set(d[0], d[1], d[2]);
-    scene.add(m);
-    fogBillboards.push({ mesh: m, mat });
-  });
+  const smokeSize = smokeMax.clone().sub(smokeMin);
+  const smoke = new THREE.Mesh(new THREE.BoxGeometry(smokeSize.x, smokeSize.y, smokeSize.z), smokeMaterial);
+  smoke.position.copy(smokeMin).addScaledVector(smokeSize, 0.5);
+  smoke.renderOrder = 20;
+  scene.add(smoke);
 
   /* ---- PBR diorama ---- */
   const gltfLoader = new GLTFLoader();
+  let runeGlow: ReturnType<typeof createRuneGlow> | undefined;
 
   /* The fortune-teller table diorama (Anna's own model, /astra/models/astra-diorama.glb).
      Its ball is baked into the model — measured from geometry:
      center (0, 0.090, -0.156), R 0.332. We scale the model so its ball exactly
      matches the scene glass sphere + cosmos at (0, 0.2, 0), R 1.0. */
   const DIORAMA_BALL = { x: 0.0, y: 0.090, z: -0.156, r: 0.332 };
-  const BALL_TARGET = new THREE.Vector3(0, 0.2, 0);
+  const BALL_TARGET = CRYSTAL_CENTER;
   /* GitHub Pages hosts the site under /anna-astra/ — asset paths get the base
      prefix at build time (NEXT_PUBLIC_BASE_PATH); local dev uses '' */
   const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -758,6 +756,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
       );
       room.add(obj);
       prepModel(obj, renderer, { cast: false, receive: true, env: 0.2 });
+      runeGlow = createRuneGlow(obj, scene, renderer);
       reg(obj);
       props.visible = false;
       table.visible = false;
@@ -793,13 +792,13 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
     ph('wood_nor_1k.jpg', [3, 2.6], false, t => { floorMat.normalMap = t; floorMat.normalScale.set(0.7, 0.7); floorMat.needsUpdate = true; });
 
     const backMat = wallBack.material as THREE.MeshStandardMaterial;
-    ph('brick_diff_2k.jpg', [3, 1.5], true, t => { backMat.map = t; backMat.roughness = 1; backMat.needsUpdate = true; });
-    ph('brick_nor_1k.jpg', [3, 1.5], false, t => { backMat.normalMap = t; backMat.normalScale.set(0.85, 0.85); backMat.needsUpdate = true; });
-    ph('brick_rough_1k.jpg', [3, 1.5], false, t => { backMat.roughnessMap = t; backMat.needsUpdate = true; });
+    ph('brick_diff_2k.jpg', [7, 3.5], true, t => { backMat.map = t; backMat.roughness = 1; backMat.needsUpdate = true; });
+    ph('brick_nor_1k.jpg', [7, 3.5], false, t => { backMat.normalMap = t; backMat.normalScale.set(0.4, 0.4); backMat.needsUpdate = true; });
+    ph('brick_rough_1k.jpg', [7, 3.5], false, t => { backMat.roughnessMap = t; backMat.needsUpdate = true; });
 
     const leftMat = wallLeft.material as THREE.MeshStandardMaterial;
-    ph('brick_diff_2k.jpg', [2, 1.5], true, t => { leftMat.map = t; leftMat.roughness = 1; leftMat.needsUpdate = true; });
-    ph('brick_nor_1k.jpg', [2, 1.5], false, t => { leftMat.normalMap = t; leftMat.normalScale.set(0.85, 0.85); leftMat.needsUpdate = true; });
+    ph('brick_diff_2k.jpg', [5, 3.5], true, t => { leftMat.map = t; leftMat.roughness = 1; leftMat.needsUpdate = true; });
+    ph('brick_nor_1k.jpg', [5, 3.5], false, t => { leftMat.normalMap = t; leftMat.normalScale.set(0.4, 0.4); leftMat.needsUpdate = true; });
 
     const clothMat = cloth.material as THREE.MeshStandardMaterial;
     ph('velvet_diff_1k.jpg', [3, 3], true, t => { clothMat.map = t; clothMat.color.set(0x8a76c8); clothMat.roughness = 0.95; clothMat.needsUpdate = true; });
@@ -813,70 +812,85 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   /* ---- scroll progress + pointer parallax ---- */
   let P = 0;
   const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-  if (matchMedia('(pointer: fine)').matches) {
+  const runePointer = new THREE.Vector2();
+  let runePointerActive = false;
+  if (matchMedia('(any-pointer: fine)').matches) {
+    const clearPointer = () => { runePointerActive = false; };
+    const onLeave = (e: PointerEvent) => { if (!e.relatedTarget) clearPointer(); };
     const onMove = (e: PointerEvent) => {
-      mouse.tx = (e.clientX / innerWidth - 0.5) * 2;
-      mouse.ty = (e.clientY / innerHeight - 0.5) * 2;
+      const target = e.target as Element | null;
+      runePointerActive = e.pointerType === 'mouse' && !target?.closest('a, button, input, textarea, select, [role="dialog"]');
+      if (e.pointerType === 'touch') return;
+      const x = e.clientX / innerWidth * 2 - 1;
+      const y = e.clientY / innerHeight * 2 - 1;
+      runePointer.set(x, -y);
+      if (!REDUCED) {
+        mouse.tx = x;
+        mouse.ty = y;
+      }
     };
     addEventListener('pointermove', onMove, { passive: true });
-    engineDisposers.push(() => removeEventListener('pointermove', onMove));
+    addEventListener('pointerout', onLeave, { passive: true });
+    addEventListener('blur', clearPointer);
+    engineDisposers.push(() => {
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerout', onLeave);
+      removeEventListener('blur', clearPointer);
+      document.body.classList.remove('rune-hover');
+    });
   }
 
   function camAt(p: number) {
     const startZ = MOBILE ? 8.0 : 7.2;
-    let z: number, y: number;
-    if (p < 0.45) {
-      const t = smooth(0, 1, p / 0.45);
-      z = startZ - (startZ - 2.4) * t;
-      y = 0.85 - (0.85 - 0.22) * t;
-    } else if (p < 0.78) {
-      const t2 = smooth(0, 1, (p - 0.45) / 0.33);
-      z = 2.4 - (2.4 - 1.05) * t2;
-      y = 0.22 - (0.22 - 0.14) * t2;
-    } else {
-      const t3 = smooth(0, 1, (p - 0.78) / 0.22);
-      z = 1.05 - (1.05 - 0.34) * t3;
-      y = 0.14 - (0.14 - 0.1) * t3;
-    }
-    return { x: Math.sin(p * Math.PI) * -0.22, y, z };
+    const travel = smooth(0.10, 0.90, p);
+    return {
+      x: -0.36 * Math.sin(travel * Math.PI),
+      y: THREE.MathUtils.lerp(0.85, 0.2, travel),
+      z: startZ * Math.pow(0.34 / startZ, travel),
+    };
   }
 
-  engine.onTick((dt, t) => {
-    cosmosMat.uniforms.uTime.value = t;
-    cosmos.rotation.y = t * 0.02;
+  engine.onTick((dt, elapsed) => {
+    const t = REDUCED ? 0 : elapsed;
+    const c = camAt(P);
+    const distanceToGlassCenter = Math.hypot(c.x, c.y - 0.2, c.z);
     dustMat.uniforms.uTime.value = t;
-    wispsMat.uniforms.uTime.value = t;
-    fogBillboards.forEach(b => { b.mat.uniforms.uTime.value = t; });
+    smokeMaterial.uniforms.uTime.value = t;
 
-    const rf = 1 - smooth(0.58, 0.8, P);
-    wispsMat.uniforms.uOpacity.value = 0.22 * rf;
-    mystic.intensity = 16 * (0.72 + 0.18 * Math.sin(t * 1.1) + 0.1 * Math.sin(t * 2.3)) * rf;
+    const rf = smooth(1.18, 1.57, distanceToGlassCenter);
+    dustMat.uniforms.uFade.value = rf;
+    night.material.uniforms.uOpacity.value = rf;
+    moonSpot.intensity = moonPower * rf;
+    cardKey.intensity = mainCardPower * rf;
+    deckKey.intensity = deckPower * rf;
+    sphereKey.intensity = spherePower * rf;
+    runeFill.intensity = runeFillPower * rf;
+    volume?.setRoomFade(rf);
     room.visible = rf > 0.02;
     roomMats.forEach(m => { m.mat.opacity = m.base * rf; });
 
-    glass.visible = P < 0.64;
-    cosmosMat.uniforms.uOpacity.value = 0.5 + 0.5 * smooth(0.05, 0.5, P);
-    cosmosMat.uniforms.uVivid.value = 0.7 + 0.3 * smooth(0.25, 0.75, P);
 
-    const c = camAt(P);
-    const amp = 0.4 * (1 - smooth(0, 0.45, P));
+    const amp = 0.26 * (1 - smooth(0, 0.43, P));
     mouse.x += (mouse.tx - mouse.x) * 0.05;
     mouse.y += (mouse.ty - mouse.y) * 0.05;
-    camera.position.set(c.x + mouse.x * amp, c.y - mouse.y * amp * 0.6 + Math.sin(t * 0.5) * 0.02, c.z);
-    camera.lookAt(0, 0.16, 0);
-    camera.fov = 45 + 10 * smooth(0.45, 0.8, P);
-    camera.updateProjectionMatrix();
+    camera.position.set(c.x + mouse.x * amp, c.y - mouse.y * amp * 0.6 + Math.sin(t * 0.5) * 0.02 * rf, c.z);
+    camera.lookAt(0, 0.2, 0);
+    const glassDistance = camera.position.distanceTo(CRYSTAL_CENTER);
+    const crystalTime = REDUCED ? 0 : (performance.now() - crystalStart) / 1000;
+    const fov = 45 + 7 * smooth(0.40, 0.85, P);
+    if (camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    const glassPointer = runePointerActive && glassDistance > 1.42 ? runePointer : null;
+    crystal.update(crystalTime, smooth(1.055, 1.18, glassDistance), camera, glassPointer, dt, REDUCED);
+    if (runeGlow) {
+      const hoveringRune = runeGlow.update(camera, runePointerActive && P < 0.5 ? runePointer : null, dt, t, REDUCED, rf);
+      document.body.classList.toggle('rune-hover', hoveringRune);
+    }
 
-    fogBillboards.forEach(b => {
-      b.mesh.rotation.y = Math.atan2(camera.position.x - b.mesh.position.x, camera.position.z - b.mesh.position.z);
-    });
-
-    flames.forEach(f => {
-      f.sp.scale.set(0.14 + 0.03 * Math.sin(t * 13 + f.ph), 0.32 + 0.06 * Math.sin(t * 17 + f.ph + 1), 1);
-      f.sp.material.opacity = 0.8 + 0.2 * Math.sin(t * 21 + f.ph);
-    });
-    candle.intensity = 55 * (0.92 + 0.06 * Math.sin(t * 11) + 0.03 * Math.sin(t * 23));
-    candle.position.y = -0.55 + Math.sin(t * 3) * 0.02;
+    smoke.visible = rf > 0.02;
+    smokeMaterial.uniforms.uFade.value = rf;
   });
 
   engine.start();
@@ -885,6 +899,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
 
   return {
     setProgress(p: number) { P = p; },
+    setPaused(paused: boolean) { engine.paused = paused; },
     whenReady,
     dispose() {
       window.clearTimeout(readyGuard);

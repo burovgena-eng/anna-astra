@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 const isExport = process.env.NEXT_EXPORT === "1";
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_STATIC_EXPORT: isExport ? "1" : "0" },
   ...(isExport
     ? {
         output: "export",

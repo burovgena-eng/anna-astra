@@ -175,7 +175,8 @@ export class Engine {
     const ch = this.fixedSize?.h ?? this.canvas.clientHeight ?? innerHeight;
     this.w = cw || innerWidth;
     this.h = ch || innerHeight;
-    this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr);
+    const pixelBudget = 2_500_000;
+    this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr, Math.sqrt(pixelBudget / Math.max(1, this.w * this.h)));
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.w, this.h, false);
     this.camera.aspect = this.w / this.h;
@@ -196,6 +197,7 @@ export class Engine {
       requestAnimationFrame(loop);
       if (document.hidden) return;
       const dt = Math.min(this.clock.getDelta(), 1 / 20);
+      if (this.paused) return;
       this.time += dt;
       for (const f of this.ticks) {
         try { f(dt, this.time); } catch (e) {
@@ -206,7 +208,6 @@ export class Engine {
           }
         }
       }
-      if (this.paused) return;
       this.render(dt);
       for (const f of this.afters) f(dt, this.time);
       this.frames++;

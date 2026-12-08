@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { setStatusSink, type AstraWorld } from '@/lib/astra/engine';
+import { setStatusSink } from '@/lib/astra/engine';
+import type { AstraWorld } from '@/lib/astra/world';
 import { createWorld } from '@/lib/astra/world';
 
 interface SceneCanvasProps {

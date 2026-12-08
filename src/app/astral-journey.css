@@ -1,0 +1,61 @@
+.astral-journey{position:relative;height:520svh;scroll-margin-top:0!important}
+.journey-readable{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.journey-stage{position:sticky;top:0;height:100svh;overflow:clip;isolation:isolate}
+.journey-universe{position:absolute;inset:0;display:grid;place-items:center;perspective:1500px;opacity:var(--journey-world,1)}
+.journey-nebula,.journey-space,.journey-wallpaper{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.journey-nebula{background:radial-gradient(ellipse at 32% 30%,#71549557,transparent 58%),radial-gradient(ellipse at 76% 74%,#654a9a54,transparent 53%),radial-gradient(ellipse at 62% 25%,#65335455,transparent 47%),#080611;opacity:var(--journey-nebula,1);transform:scale(1.25) rotate(var(--journey-nebula-shift,0deg))}
+.journey-space{z-index:2;opacity:var(--journey-space,1)}
+.journey-wallpaper{opacity:var(--journey-wallpaper,0);background:linear-gradient(90deg,#100b1ded 3%,#160f24c9 46%,#120d2066 81%,#120d20a6),linear-gradient(0deg,#100b1df5,transparent 58%,#100b1dc6),var(--astra-tarot-star) 67% 31%/cover}
+.journey-astro-mark{position:absolute;width:min(78vw,1080px);height:89%;right:-6%;top:3%;stroke:currentColor;stroke-width:.7;color:#c7a6fd;opacity:calc(var(--journey-astro-mark,0) * .32);pointer-events:none}
+.journey-card,.journey-rewritten,.journey-measure{grid-area:1/1;width:100%;height:100%}
+.journey-scatter{position:absolute;inset:-1%;opacity:var(--journey-scatter,0);transform:scale(var(--journey-scatter-scale,1));pointer-events:none;background:var(--astra-tarot-wide) center/cover no-repeat}
+@media(max-aspect-ratio:1/1){
+  .journey-scatter{background-image:var(--astra-tarot-portrait)}
+}
+.journey-card{position:relative;width:var(--journey-card-width,100%);transform:translate3d(0,var(--journey-card-slide,0px),var(--journey-card-lift,0px)) rotateZ(var(--journey-card-roll,0deg)) scale(var(--journey-card-scale,1)) rotateX(var(--journey-card-pitch,0deg)) rotateY(var(--journey-card-angle,0deg));transform-style:preserve-3d}
+.journey-deck{grid-area:1/1;width:min(100%,58svh);height:100%;border-radius:11px;opacity:var(--journey-deck,0);transform:translateY(7px) translateZ(-12px) scale(.58);background:var(--journey-card-back) center/100% 100% no-repeat,#10131f;box-shadow:inset 0 0 0 2px #ad8baca8,inset 0 0 0 10px #24192f,0 4px #69536f,0 8px #2c2038,0 11px #69536f,0 15px #271c33,0 30px 60px #06040caa;pointer-events:none}
+.journey-face,.journey-rewritten,.journey-measure{display:grid;place-items:center}
+.journey-face{position:absolute;inset:0;isolation:isolate;border-radius:20px;backface-visibility:hidden}
+.journey-face::before,.journey-face::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+.journey-back{visibility:var(--journey-show-back,visible)}
+.journey-card-sky{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;opacity:var(--journey-plane,0);background:radial-gradient(ellipse at 34% 30%,#71549557,transparent 58%),radial-gradient(ellipse at 76% 74%,#654a9a54,transparent 53%),#080611;pointer-events:none}
+.journey-face::before{z-index:-1}
+.journey-back::before{opacity:var(--journey-back-shell,0);background:repeating-linear-gradient(123deg,#fbd0ff06 0 1px,transparent 1px 5px),linear-gradient(135deg,#372443ef,#100d21f2 54%,#30213ce8);box-shadow:inset 0 0 0 1px #e6c1f683,inset 0 0 0 8px #2c203a,inset 0 0 0 9px #dbc0df62,0 30px 90px #070410a6}
+.journey-face::after{opacity:var(--journey-card-light,0);background:linear-gradient(117deg,transparent 12%,#f4caff09 42%,#fff5eb46 51%,transparent 71%)}
+.journey-front{visibility:var(--journey-show-front,hidden);transform:rotateY(180deg)}
+.journey-front::before{opacity:var(--journey-front-shell,0);background:linear-gradient(125deg,#2c1a32cc,#20192a66 60%,#342a3d8c),var(--astra-tarot-star) center 28%/cover;box-shadow:inset 0 0 0 1px #f4d0a691,inset 0 0 0 8px #30223a,inset 0 0 0 9px #e8c89c69,0 30px 90px #070410a6}
+.journey-edge{position:absolute;inset:0 auto 0 50%;width:7px;transform:translateX(-50%) rotateY(90deg);background:linear-gradient(90deg,#452f3e,#d5b29f 50%,#34263b);border-radius:1px;opacity:var(--journey-card-light,0)}
+.journey-copy{position:relative;width:min(77%,620px);color:#e5dbe9;text-align:left}
+.journey-copy h2{color:#fbebdc;font:400 clamp(29px,5.5vw,77px)/1.05 var(--editorial);letter-spacing:-.043em;margin:.23em 0 .4em;text-wrap:balance}
+.journey-copy p{font-size:clamp(13px,1.48vw,19px);line-height:1.55;max-width:57ch}
+.journey-copy p+p{margin-top:.78em}
+.journey-label{color:#eccfa8;font-size:clamp(11px,1.03vw,15px);font-weight:600;letter-spacing:.13em;text-transform:uppercase}
+.journey-back .journey-copy{opacity:var(--journey-star-copy,0)}
+.journey-front .journey-copy{opacity:var(--journey-tarot-copy,1)}
+.journey-constellation{stroke-dasharray:1;stroke-dashoffset:var(--journey-draw,1)}
+.journey-rewritten{opacity:var(--journey-rune-copy,0);transform:scale(var(--journey-pull,1))}
+.journey-measure{visibility:hidden;pointer-events:none}
+.journey-measure .journey-copy{grid-area:1/1}
+body:has(.astral-journey[data-live]) .nav:not(:focus-within){opacity:0;pointer-events:none}
+.reading:has(.astral-journey){background:transparent}
+.reading:has(.astral-journey)>section:not(.astral-journey){background-color:#100e18}
+.reading:has(.astral-journey)>#booking{background:linear-gradient(180deg,#100e1869 0,#100e18ec 46%,#100e18 95%)}
+@media(prefers-reduced-motion:no-preference){
+  @supports(animation-timeline:view()){
+    .reading:has(.astral-journey) .booking-grid{animation:journey-booking linear both;animation-timeline:view();animation-range:entry 0% entry 55%}
+  }
+}
+@keyframes journey-booking{from{opacity:0;transform:translateY(60px) scale(.97)}to{opacity:1;transform:none}}
+@media(max-width:600px){
+  .journey-copy{width:78%}
+  .journey-copy p{font-size:clamp(13px,3.8vw,16px)}
+  .journey-astro-mark{width:116vw;right:-33%;top:-19%}
+  .journey-wallpaper{background-position:center,center,53% 37%}
+}
+@media(prefers-reduced-motion:reduce), (max-height:470px){
+  .astral-journey{height:auto;background:#100e18}
+  .journey-stage{display:none}
+  .journey-readable{position:static;width:min(90%,720px);height:auto;margin:0 auto;padding:54px 0 60px;clip-path:none;white-space:normal;overflow:visible}
+  .journey-readable .journey-copy{width:100%}
+  .journey-readable .journey-copy+.journey-copy{margin-top:42px}
+}

@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import type { AstraWorld } from '@/lib/astra/engine';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMotionValue } from 'framer-motion';
+import type { AstraWorld } from '@/lib/astra/world';
 import SceneCanvas from '@/components/astra/SceneCanvas';
+import { AtlasPlate, ScrollAtlas } from './scroll-atlas';
+import AstralJourney from './astral-journey';
+import { JUMP_OUT_START, phase } from './journey-motion';
 import './astra.css';
 
 const REDUCED = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -15,7 +19,6 @@ function smoothstep(a: number, b: number, v: number) {
 
 const CARDS = [
   {
-    num: 'I',
     title: 'Натальная карта',
     desc: 'Характер, циклы и периоды роста — от рождения до ближайших лет.',
     service: 'natal',
@@ -31,7 +34,6 @@ const CARDS = [
     includes: ['Сессия 60–90 минут', 'Запись и конспект с датами', 'Две недели поддержки'],
   },
   {
-    num: 'II',
     title: 'Таро-расклад',
     desc: 'Ситуация сейчас: что происходит, что мешает, куда ведёт каждый вариант.',
     service: 'tarot',
@@ -46,7 +48,6 @@ const CARDS = [
     includes: ['Расклад под ваш вопрос', 'Сессия 45–60 минут', 'Рекомендации по шагам'],
   },
   {
-    num: 'III',
     title: 'Рунический запрос',
     desc: 'Короткий честный ориентир: сделать, подождать или выбрать другой путь.',
     service: 'runes',
@@ -58,7 +59,6 @@ const CARDS = [
     includes: ['1–2 точных вопроса', 'Сессия 30–45 минут', 'Практические шаги'],
   },
   {
-    num: 'IV',
     title: 'Комплексная сессия',
     desc: 'Астрология задаёт контекст, таро и руны отвечают на острый запрос.',
     service: 'combo',
@@ -76,6 +76,14 @@ const SERVICES: Array<{ id: string; label: string }> = [
   { id: 'tarot', label: 'Таро' },
   { id: 'runes', label: 'Руны' },
   { id: 'combo', label: 'Комплексная' },
+];
+
+const CHAPTERS = [
+  { id: 'journey', label: 'Атлас' },
+  { id: 'booking', label: 'Запись' },
+  { id: 'about', label: 'Подход' },
+  { id: 'services', label: 'Сессии' },
+  { id: 'faq', label: 'Вопросы' },
 ];
 
 const FAQS = [
@@ -97,6 +105,12 @@ export default function Home() {
   /* ---------- refs ---------- */
   const worldRef = useRef<AstraWorld | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const readingRef = useRef<HTMLDivElement>(null);
+  const serviceIndexRef = useRef<HTMLDivElement>(null);
+  const atlasProgress = useMotionValue(0);
+  const [chapter, setChapter] = useState(CHAPTERS[0].id);
+  const heroRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const heroUIRef = useRef<HTMLDivElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const dimRef = useRef<HTMLDivElement>(null);
@@ -110,8 +124,10 @@ export default function Home() {
   const [consent, setConsent] = useState(false);
   const [invalid, setInvalid] = useState({ name: false, contact: false, service: false, consent: false });
   const [formError, setFormError] = useState('');
+  const [emailDraft, setEmailDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [cinematic, setCinematic] = useState(false);
   const [preDone, setPreDone] = useState(false);
   const [preGone, setPreGone] = useState(false);
   const [debug, setDebug] = useState(false);
@@ -166,27 +182,62 @@ export default function Home() {
 
   const onWorldReady = () => {
     worldReadyRef.current = true;
+    if (!REDUCED) setCinematic(true);
     if (minTimeRef.current || REDUCED) finishPreloader();
   };
 
+  const onJourneyFrame = useCallback((frame: number) => {
+    if (!cinematic) return;
+    worldRef.current?.setPaused(frame >= .041 && frame < JUMP_OUT_START - .009);
+    worldRef.current?.setProgress(1 - phase(frame, JUMP_OUT_START, 1));
+  }, [cinematic]);
+
   /* ---------- скролл-погружение ---------- */
   useEffect(() => {
+    const journey = document.getElementById('journey');
+    const journeyStage = journey?.querySelector<HTMLElement>('.journey-stage');
+    const booking = document.getElementById('booking');
     const onScroll = () => {
       const y = scrollY;
       if (navRef.current) navRef.current.classList.toggle('scrolled', y > 40);
-      const p = Math.max(0, Math.min(1, y / (2.6 * innerHeight)));
-      worldRef.current?.setProgress(p);
-      if (heroUIRef.current) {
-        heroUIRef.current.style.opacity = String(Math.max(0, 1 - p / 0.22));
-        heroUIRef.current.style.transform = 'translateY(' + (-p * 90) + 'px)';
+      const hero = heroRef.current;
+      const stage = stageRef.current;
+      if (!hero || !stage) return;
+      const top = hero.getBoundingClientRect().top;
+      const travel = hero.offsetHeight - stage.offsetHeight;
+      const p = cinematic && travel > 0 ? Math.max(0, Math.min(1, -top / travel)) : 0;
+      const journeyBounds = journey?.getBoundingClientRect();
+      const stageHeight = journeyStage?.offsetHeight ?? 0;
+      const journeyProgress = stageHeight && journeyBounds
+        ? -journeyBounds.top / Math.max(1, journeyBounds.height - stageHeight)
+        : 0;
+      if (!cinematic || !stageHeight || journeyProgress < 0 || journeyProgress >= 1) {
+        const pastBooking = journeyProgress >= 1 && (booking?.getBoundingClientRect().bottom ?? 1) <= 0;
+        worldRef.current?.setPaused(pastBooking);
+        worldRef.current?.setProgress(journeyProgress >= 1 ? 0 : p);
       }
-      if (hintRef.current) hintRef.current.style.opacity = String(Math.max(0, 1 - p / 0.1));
-      if (dimRef.current) dimRef.current.style.opacity = String(smoothstep(0.78, 1, p) * 0.55);
+      const fade = smoothstep(0, 0.19, p);
+      if (heroUIRef.current) {
+        heroUIRef.current.style.opacity = String(1 - fade);
+        heroUIRef.current.style.transform = 'translateY(' + (-fade * 42) + 'px)';
+        heroUIRef.current.inert = fade >= 1;
+      }
+      if (hintRef.current) hintRef.current.style.opacity = String(1 - smoothstep(0, 0.10, p));
+      if (dimRef.current) {
+        const contentFade = smoothstep(0.9, 1, p);
+        const fallbackFade = smoothstep(0, 1, -top / stage.offsetHeight);
+        dimRef.current.style.opacity = String((cinematic ? contentFade : fallbackFade) * (1 - phase(journeyProgress, -.1, .035)) * 0.67);
+      }
     };
     addEventListener('scroll', onScroll, { passive: true });
+    const observer = new ResizeObserver(onScroll);
+    if (heroRef.current) observer.observe(heroRef.current);
     onScroll();
-    return () => removeEventListener('scroll', onScroll);
-  }, []);
+    return () => {
+      removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
+  }, [cinematic]);
 
   /* ---------- плавные якоря + закрытие меню ---------- */
   useEffect(() => {
@@ -235,20 +286,26 @@ export default function Home() {
     if (!dot || !ring) return;
     document.body.classList.add('has-cursor');
     let cx = -100, cy = -100, rx = -100, ry = -100;
-    const onMove = (e: MouseEvent) => { cx = e.clientX; cy = e.clientY; };
+    let raf = 0;
+    const onMove = (e: MouseEvent) => {
+      cx = e.clientX;
+      cy = e.clientY;
+      dot.style.transform = `translate(${cx}px,${cy}px)`;
+      if (!raf) raf = requestAnimationFrame(loop);
+    };
     const onLeave = () => { dot.style.opacity = '0'; ring.style.opacity = '0'; };
     const onEnter = () => { dot.style.opacity = '1'; ring.style.opacity = '1'; };
     addEventListener('mousemove', onMove);
     document.addEventListener('mouseleave', onLeave);
     document.addEventListener('mouseenter', onEnter);
-    let raf = 0;
     const loop = () => {
+      raf = 0;
       rx += (cx - rx) * 0.16; ry += (cy - ry) * 0.16;
-      dot.style.transform = `translate(${cx}px,${cy}px)`;
+      const moving = Math.abs(cx - rx) + Math.abs(cy - ry) > .3;
+      if (!moving) { rx = cx; ry = cy; }
       ring.style.transform = `translate(${rx}px,${ry}px)`;
-      raf = requestAnimationFrame(loop);
+      if (moving) raf = requestAnimationFrame(loop);
     };
-    raf = requestAnimationFrame(loop);
     const hosts = Array.from(document.querySelectorAll<HTMLElement>('a, button, .tcard, input, textarea, label'));
     const onH = (el: HTMLElement, enter: boolean) => () => {
       ring.classList.toggle('is-active', enter);
@@ -291,18 +348,45 @@ export default function Home() {
     return () => subs.forEach(u => u());
   }, []);
 
-  /* ---------- таро-карты: наклон ---------- */
-  const tiltCard = (e: React.MouseEvent<HTMLElement>, inner: HTMLElement | null, flipped: boolean) => {
-    if (!inner || flipped || REDUCED || !matchMedia('(pointer: fine)').matches) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    inner.style.setProperty('--rx', (((e.clientY - r.top) / r.height - 0.5) * -9 + 'deg'));
-    inner.style.setProperty('--ry', (((e.clientX - r.left) / r.width - 0.5) * 11 + 'deg'));
-  };
-  const untiltCard = (inner: HTMLElement | null) => {
-    if (!inner) return;
-    inner.style.setProperty('--rx', '0deg');
-    inner.style.setProperty('--ry', '0deg');
-  };
+  useEffect(() => {
+    const reading = readingRef.current;
+    if (!reading) return;
+    const sections = CHAPTERS.map(({ id }) => document.getElementById(id));
+    const serviceIndex = serviceIndexRef.current;
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const readingBounds = reading.getBoundingClientRect();
+      const navHeight = navRef.current?.offsetHeight;
+      if (navHeight) reading.style.setProperty('--chapter-top', navHeight + 'px');
+      const travel = Math.max(1, readingBounds.height - innerHeight);
+      const progress = Math.max(0, Math.min(1, -readingBounds.top / travel));
+      if (serviceIndex) {
+        const bounds = serviceIndex.getBoundingClientRect();
+        atlasProgress.set(Math.max(0, Math.min(1, (innerHeight / 2 - bounds.top) / Math.max(1, bounds.height))));
+      }
+      reading.style.setProperty('--reading-progress', String(progress));
+      const reference = innerHeight * 0.39;
+      let active = CHAPTERS[0].id;
+      sections.forEach((section, index) => {
+        if (section && section.getBoundingClientRect().top <= reference) active = CHAPTERS[index].id;
+      });
+      setChapter(active);
+    };
+    const requestSync = () => { if (!frame) frame = requestAnimationFrame(sync); };
+    const resize = new ResizeObserver(requestSync);
+    resize.observe(reading);
+    if (navRef.current) resize.observe(navRef.current);
+    addEventListener('scroll', requestSync, { passive: true });
+    addEventListener('resize', requestSync);
+    requestSync();
+    return () => {
+      removeEventListener('scroll', requestSync);
+      removeEventListener('resize', requestSync);
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [atlasProgress]);
 
   /* ---------- FAQ ---------- */
   const faqRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -334,40 +418,48 @@ export default function Home() {
   /* ---------- форма ---------- */
   const submitBooking = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+    if (sending) return;
+    const form = e.currentTarget;
+    const fd = new FormData(form);
     const name = String(fd.get('name') || '').trim();
     const contact = String(fd.get('contact') || '').trim();
     const date = String(fd.get('date') || '');
     const question = String(fd.get('question') || '').trim();
     const bad = { name: !name, contact: contact.length <= 2, service: !service, consent: !consent };
     setInvalid(bad);
+    setEmailDraft('');
     if (bad.name || bad.contact || bad.service || bad.consent) {
-      setFormError('Заполните выделенные поля — и заявка улетит к звёздам.');
+      setFormError('Заполните выделенные поля.');
       return;
     }
     setFormError('');
+    if (process.env.NEXT_PUBLIC_STATIC_EXPORT === '1') {
+      const label = SERVICES.find(item => item.id === service)?.label || service;
+      const subject = encodeURIComponent('Запись на консультацию — ' + label);
+      const body = encodeURIComponent(
+        `Имя: ${name}\nКонтакт: ${contact}\nУслуга: ${label}\nДата: ${date || '—'}\nВопрос: ${question || '—'}`,
+      );
+      setEmailDraft(`mailto:hello@anna-astra.com?subject=${subject}&body=${body}`);
+      return;
+    }
     setSending(true);
     try {
       const res = await fetch('/api/booking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, contact, service, date: date || null, question: question || null }),
+        body: JSON.stringify({ name, contact, service, date: date || null, question: question || null, consent }),
       });
-      if (!res.ok) throw new Error('bad response');
-      (e.target as HTMLFormElement).reset();
+      const result = await res.json().catch(() => null);
+      if (!res.ok || result?.ok !== true) {
+        setFormError(result?.error || 'Заявку не удалось отправить. Попробуйте ещё раз.');
+        return;
+      }
+      form.reset();
       setService('');
       setConsent(false);
       setShowSuccess(true);
     } catch {
-      /* Static hosting (GitHub Pages) has no API route — open a prefilled
-         e-mail so the request still reaches Anna. */
-      const svc = SERVICES.find(s => s.id === service)?.label || service;
-      const subject = encodeURIComponent('Заявка на сеанс — ' + svc);
-      const body = encodeURIComponent(
-        `Имя: ${name}\nКонтакт: ${contact}\nУслуга: ${svc}\nДата: ${date || '—'}\nВопрос: ${question || '—'}`,
-      );
-      window.location.href = `mailto:hello@anna-astra.com?subject=${subject}&body=${body}`;
-      setFormError('Почтовый клиент открыт — заявка уйдёт письмом. Или напишите напрямую в Telegram.');
+      setFormError('Связь с сервером прервалась. Попробуйте ещё раз.');
     } finally {
       setSending(false);
     }
@@ -430,32 +522,104 @@ export default function Home() {
       </div>
 
       <main>
-        <section id="hero" className="hero">
-          <div className="hero-ui container" ref={heroUIRef}>
-            <p className="overline" data-hero>Anna Astra · астрология · таро · руны</p>
-            <h1 className="hero-title" data-hero>Загляните внутрь — <em>ответ уже там</em></h1>
-            <p className="hero-sub" data-hero>Астрология, таро и руны — язык, на котором небо отвечает на ваши вопросы. Я помогаю его расслышать.</p>
-            <div className="hero-cta" data-hero>
-              <a href="#booking" className="btn btn-primary magnetic" data-cursor="Записаться"><span className="btn-label">Записаться на сеанс</span><span className="btn-star">✶</span></a>
+        <section id="hero" ref={heroRef} className={cinematic ? "hero hero--cinematic" : "hero"}>
+          <div className="hero-stage" ref={stageRef}>
+            <div className="hero-ui container" ref={heroUIRef}>
+              <p className="overline" data-hero>Anna Astra · астрология · таро · руны</p>
+              <h1 className="hero-title" data-hero>Загляните внутрь — <em>ответ уже там</em></h1>
+              <p className="hero-sub" data-hero>Астрология, таро и руны — язык, на котором небо отвечает на ваши вопросы. Я помогаю его расслышать.</p>
+              <div className="hero-cta" data-hero>
+                <a href="#booking" className="btn btn-primary magnetic" data-cursor="Записаться"><span className="btn-label">Записаться на сеанс</span><span className="btn-star">✶</span></a>
+              </div>
             </div>
-          </div>
-          <div className="scroll-hint" ref={hintRef} aria-hidden="true">
-            <span className="hint-star">✶</span><span className="hint-line" /><span className="hint-text">крутите — мы войдём в шар</span>
+            <div className="scroll-hint" ref={hintRef} aria-hidden="true">
+              <span className="hint-star">✶</span><span className="hint-line" /><span className="hint-text">Листайте, чтобы войти в шар</span>
+            </div>
           </div>
         </section>
 
-        <div className="marquee" aria-hidden="true">
-          <div className="marquee-track">
-            {[0, 1].map(g => (
-              <div className="mq-group" key={g}>
-                <span className="mq fill">Астрология</span><span className="mq-star">✶</span>
-                <span className="mq stroke">Таро</span><span className="mq-star">✶</span>
-                <span className="mq fill">Руны</span><span className="mq-star">✶</span>
-                <span className="mq stroke">Судьба и выбор</span><span className="mq-star">✶</span>
-              </div>
-            ))}
+        <div className="reading" ref={readingRef}>
+          <AstralJourney cinematic={cinematic} onFrame={onJourneyFrame} />
+          <div className="chapter-bar">
+            <nav className="container chapter-links" aria-label="Разделы сайта">
+              {CHAPTERS.map(item => (
+                <a key={item.id} href={'#' + item.id}
+                  aria-current={chapter === item.id ? 'location' : undefined}>{item.label}</a>
+              ))}
+            </nav>
+            <div className="chapter-progress" aria-hidden="true" />
           </div>
-        </div>
+
+        <section id="booking" className="sec">
+          <div className="container booking-grid">
+            <div className="b-info">
+              <p className="overline" data-reveal>Запись открыта</p>
+              <h2 className="sec-title" data-reveal>Расскажите о запросе — <em>остальное сделаю я</em></h2>
+              <ul className="b-list">
+                <li data-reveal><span>✶</span>Онлайн — из любой точки мира</li>
+                <li data-reveal><span>✶</span>Лично — по договорённости</li>
+                <li data-reveal><span>✶</span>Ответ — в течение суток</li>
+              </ul>
+              <div className="contact-rows">
+                <a className="contact-chip" href="https://t.me/anna_astra" target="_blank" rel="noopener" data-reveal>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><path d="M21 4L3 11.5l6 2.2L11 20l3.2-4.6L21 4Z" /><path d="M9 13.7L21 4" strokeLinecap="round" /></svg>
+                  <span>Telegram · @anna_astra</span><em>быстрее всего</em>
+                </a>
+                <a className="contact-chip" href="mailto:hello@anna-astra.com" data-reveal>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 7 8.5 6 8.5-6" strokeLinecap="round" /></svg>
+                  <span>hello@anna-astra.com</span><em>для подробных запросов</em>
+                </a>
+              </div>
+            </div>
+            <form className="form-card pc-corners" noValidate data-reveal onSubmit={submitBooking}
+              onChange={() => { if (emailDraft) setEmailDraft(''); }}>
+              <fieldset className="field">
+                <legend>Направление</legend>
+                <div className={'service-radios' + (invalid.service ? ' invalid' : '')}>
+                  {SERVICES.map(s => (
+                    <span className={'sr-item' + (service === s.id ? ' checked' : '')} key={s.id}>
+                      <input type="radio" id={'s-' + s.id} name="service" value={s.id}
+                        checked={service === s.id}
+                        onChange={() => { setService(s.id); setInvalid(v => ({ ...v, service: false })); }} />
+                      <label htmlFor={'s-' + s.id}>{s.label}</label>
+                    </span>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="f-row">
+                <div className={'field' + (invalid.name ? ' invalid' : '')}>
+                  <label htmlFor="f-name">Ваше имя</label>
+                  <input id="f-name" name="name" type="text" autoComplete="name" maxLength={120} placeholder="Как к вам обращаться"
+                    onChange={() => setInvalid(v => ({ ...v, name: false }))} />
+                </div>
+                <div className={'field' + (invalid.contact ? ' invalid' : '')}>
+                  <label htmlFor="f-contact">Связь с вами</label>
+                  <input id="f-contact" name="contact" type="text" maxLength={200} placeholder="Telegram / телефон / e-mail"
+                    onChange={() => setInvalid(v => ({ ...v, contact: false }))} />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="f-date">Желаемая дата <em>— необязательно</em></label>
+                <input id="f-date" name="date" type="date" min={dateMin || undefined} />
+              </div>
+              <div className="field">
+                <label htmlFor="f-question">Ваш запрос</label>
+                <textarea id="f-question" name="question" rows={3} maxLength={2000} placeholder="Коротко: ситуация и вопрос" />
+              </div>
+              <label className={'consent' + (invalid.consent ? ' invalid' : '')}>
+                <input type="checkbox" checked={consent}
+                  onChange={e => { setConsent(e.target.checked); setInvalid(v => ({ ...v, consent: false })); }} />
+                <span className="c-box" aria-hidden="true" />
+                <span className="c-text">Согласен(на) на обработку данных для связи по заявке</span>
+              </label>
+              <p className="form-error" role="alert">{formError}</p>
+              {emailDraft && <a className="booking-draft" href={emailDraft}>Открыть черновик письма</a>}
+              <button type="submit" className={'btn btn-primary submit magnetic' + (sending ? ' is-loading' : '')} disabled={sending}>
+                <span className="btn-label">{process.env.NEXT_PUBLIC_STATIC_EXPORT === '1' ? 'Подготовить письмо' : 'Отправить заявку'}</span><span className="btn-star">✶</span>
+              </button>
+            </form>
+          </div>
+        </section>
 
         <section id="about" className="sec">
           <div className="container about-grid">
@@ -487,9 +651,8 @@ export default function Home() {
               </div>
             </div>
             <div className="about-copy">
-              <p className="overline" data-reveal>Обо мне</p>
-              <h2 className="sec-title" data-reveal>Знаки судьбы — это язык. <em>Я — его переводчик.</em></h2>
-              <p data-reveal>Я Анна. Астрология даёт карту характера и ритмов, таро — точный снимок ситуации, руны — прямой инструмент для конкретного вопроса. Я соединяю их с психологическим подходом: не «судьба решает», а ясные варианты и сроки — решение остаётся за вами.</p>
+              <h2 className="sec-title" data-reveal>Я Анна. <em>Помогаю увидеть варианты.</em></h2>
+              <p data-reveal>Астрология даёт карту характера и ритмов, таро — точный снимок ситуации, руны — прямой инструмент для конкретного вопроса. Я соединяю их с психологическим подходом: не «судьба решает», а ясные варианты и сроки — решение остаётся за вами.</p>
               <blockquote className="about-quote" data-reveal>
                 <p>«Astra inclinant, non necessitant» — звёзды склоняют, но не обязывают.</p>
                 <cite>приписывается Птолемею</cite>
@@ -498,97 +661,27 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="services" className="sec">
-          <div className="container">
-            <div className="sec-head">
-              <div>
-                <p className="overline" data-reveal>Направления</p>
-                <h2 className="sec-title" data-reveal>Четыре карты <em>на ваш вопрос</em></h2>
-              </div>
-              <p className="sec-note" data-reveal>Переверните карту — внутри формат и запись.</p>
-            </div>
-            <div className="cards-grid">
-              {CARDS.map((c, i) => (
-                <div data-reveal="true" key={c.num}>
-                  <TarotCard
-                    index={i}
-                    card={c}
-                    onTilt={tiltCard}
-                    onUntilt={untiltCard}
-                    onPick={svc => { setService(svc); document.querySelector('#booking')?.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); }}
-                  />
-                </div>
+        <section id="services" className="sec service-section">
+          <div className="container service-layout">
+            <header className="service-intro">
+              <h2 className="sec-title">Четыре способа <em>разобрать вопрос.</em></h2>
+              <p>Выберите формат по тому, что хотите понять, и посмотрите, что входит в сессию.</p>
+              <ScrollAtlas progress={atlasProgress} />
+            </header>
+            <div className="service-index" ref={serviceIndexRef}>
+              {CARDS.map((card, index) => (
+                <article className="service-entry" key={card.service}>
+                  {card.icon}
+                  <div className="service-copy">
+                    <h3>{card.title}</h3>
+                    <div className="atlas-inline"><AtlasPlate index={index} /></div>
+                    <p>{card.desc}</p>
+                    <ul>{card.includes.map(detail => <li key={detail}>{detail}</li>)}</ul>
+                    <a href="#booking" className="service-link" onClick={() => setService(card.service)}>Выбрать сессию <span aria-hidden="true">↗</span></a>
+                  </div>
+                </article>
               ))}
             </div>
-          </div>
-        </section>
-
-        <section id="booking" className="sec">
-          <div className="container booking-grid">
-            <div className="b-info">
-              <p className="overline" data-reveal>Запись открыта</p>
-              <h2 className="sec-title" data-reveal>Расскажите о запросе — <em>остальное сделаю я</em></h2>
-              <ul className="b-list">
-                <li data-reveal><span>✶</span>Онлайн — из любой точки мира</li>
-                <li data-reveal><span>✶</span>Лично — по договорённости</li>
-                <li data-reveal><span>✶</span>Ответ — в течение суток</li>
-              </ul>
-              <div className="contact-rows">
-                <a className="contact-chip" href="https://t.me/anna_astra" target="_blank" rel="noopener" data-reveal>
-                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><path d="M21 4L3 11.5l6 2.2L11 20l3.2-4.6L21 4Z" /><path d="M9 13.7L21 4" strokeLinecap="round" /></svg>
-                  <span>Telegram · @anna_astra</span><em>быстрее всего</em>
-                </a>
-                <a className="contact-chip" href="mailto:hello@anna-astra.com" data-reveal>
-                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 7 8.5 6 8.5-6" strokeLinecap="round" /></svg>
-                  <span>hello@anna-astra.com</span><em>для подробных запросов</em>
-                </a>
-              </div>
-            </div>
-            <form className="form-card pc-corners" noValidate data-reveal onSubmit={submitBooking}>
-              <fieldset className="field">
-                <legend>Направление</legend>
-                <div className={'service-radios' + (invalid.service ? ' invalid' : '')}>
-                  {SERVICES.map(s => (
-                    <span className={'sr-item' + (service === s.id ? ' checked' : '')} key={s.id}>
-                      <input type="radio" id={'s-' + s.id} name="service" value={s.id}
-                        checked={service === s.id}
-                        onChange={() => { setService(s.id); setInvalid(v => ({ ...v, service: false })); }} />
-                      <label htmlFor={'s-' + s.id}>{s.label}</label>
-                    </span>
-                  ))}
-                </div>
-              </fieldset>
-              <div className="f-row">
-                <div className={'field' + (invalid.name ? ' invalid' : '')}>
-                  <label htmlFor="f-name">Ваше имя</label>
-                  <input id="f-name" name="name" type="text" autoComplete="name" placeholder="Как к вам обращаться"
-                    onChange={() => setInvalid(v => ({ ...v, name: false }))} />
-                </div>
-                <div className={'field' + (invalid.contact ? ' invalid' : '')}>
-                  <label htmlFor="f-contact">Связь с вами</label>
-                  <input id="f-contact" name="contact" type="text" placeholder="Telegram / телефон / e-mail"
-                    onChange={() => setInvalid(v => ({ ...v, contact: false }))} />
-                </div>
-              </div>
-              <div className="field">
-                <label htmlFor="f-date">Желаемая дата <em>— необязательно</em></label>
-                <input id="f-date" name="date" type="date" min={dateMin || undefined} />
-              </div>
-              <div className="field">
-                <label htmlFor="f-question">Ваш запрос</label>
-                <textarea id="f-question" name="question" rows={3} placeholder="Коротко: ситуация и вопрос" />
-              </div>
-              <label className={'consent' + (invalid.consent ? ' invalid' : '')}>
-                <input type="checkbox" checked={consent}
-                  onChange={e => { setConsent(e.target.checked); setInvalid(v => ({ ...v, consent: false })); }} />
-                <span className="c-box" aria-hidden="true" />
-                <span className="c-text">Согласен(на) на обработку данных для связи по заявке</span>
-              </label>
-              <p className="form-error" role="alert">{formError}</p>
-              <button type="submit" className={'btn btn-primary submit magnetic' + (sending ? ' is-loading' : '')} disabled={sending}>
-                <span className="btn-label">Отправить заявку</span><span className="btn-star">✶</span>
-              </button>
-            </form>
           </div>
         </section>
 
@@ -617,6 +710,7 @@ export default function Home() {
             </div>
           </div>
         </section>
+        </div>
       </main>
 
       <footer className="footer" style={{ marginTop: 'auto' }}>
@@ -655,59 +749,5 @@ export default function Home() {
         </div>
       )}
     </div>
-  );
-}
-
-/* ---------- таро-карта ---------- */
-interface TarotCardProps {
-  index: number;
-  card: (typeof CARDS)[number];
-  onTilt: (e: React.MouseEvent<HTMLElement>, inner: HTMLElement | null, flipped: boolean) => void;
-  onUntilt: (inner: HTMLElement | null) => void;
-  onPick: (service: string) => void;
-}
-
-function TarotCard({ card, onTilt, onUntilt, onPick }: TarotCardProps) {
-  const [flipped, setFlipped] = useState(false);
-  const innerRef = useRef<HTMLDivElement>(null);
-  const toggle = () => {
-    setFlipped(f => {
-      const nf = !f;
-      if (!nf) onUntilt(innerRef.current);
-      return nf;
-    });
-  };
-  return (
-    <article
-      className={'tcard' + (flipped ? ' is-flipped' : '')}
-      tabIndex={0}
-      role="button"
-      aria-pressed={flipped}
-      data-cursor="Перевернуть"
-      onClick={e => { if (!(e.target as HTMLElement).closest('a, button')) toggle(); }}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
-      onMouseMove={e => onTilt(e, innerRef.current, flipped)}
-      onMouseLeave={() => onUntilt(innerRef.current)}
-    >
-      <div className="tcard-inner" ref={innerRef}>
-        <div className="tface tface-front">
-          <div className="tc-top"><span className="tc-num">{card.num}</span><span className="tc-dots">···</span></div>
-          {card.icon}
-          <h3 className="tc-title">{card.title}</h3>
-          <p className="tc-desc">{card.desc}</p>
-          <span className="tc-hint">нажмите, чтобы перевернуть</span>
-        </div>
-        <div className="tface tface-back">
-          <span className="tc-back-mark">✶</span>
-          <h4>Что входит</h4>
-          <ul className="tc-list">
-            {card.includes.map(x => <li key={x}>{x}</li>)}
-          </ul>
-          <button className="btn btn-ghost btn-sm tc-btn" type="button" onClick={() => onPick(card.service)}>
-            <span className="btn-label">Записаться</span>
-          </button>
-        </div>
-      </div>
-    </article>
   );
 }
