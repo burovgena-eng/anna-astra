@@ -743,7 +743,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   /* GitHub Pages hosts the site under /anna-astra/ — asset paths get the base
      prefix at build time (NEXT_PUBLIC_BASE_PATH); local dev uses '' */
   const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
-  const MODEL_URL = BASE + '/astra/models/astra-diorama.glb';
+  const MODEL_URL = BASE + (MOBILE ? '/astra/models/astra-diorama-mobile.glb' : '/astra/models/astra-diorama.glb');
   gltfLoader.setMeshoptDecoder(MeshoptDecoder);
   gltfLoader.load(MODEL_URL, gltf => {
     try {
@@ -779,7 +779,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   const texLoader = new THREE.TextureLoader();
   const PH = (process.env.NEXT_PUBLIC_BASE_PATH || '') + '/astra/textures/';
   const ph = (file: string, rep: [number, number], srgb: boolean, set: (t: THREE.Texture) => void) => {
-    texLoader.load(PH + file, t => {
+    const url = MOBILE ? PH + 'mobile/' + file.replace(/\.jpg$/, '.webp') : PH + file;
+    texLoader.load(url, t => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(rep[0], rep[1]);
       t.anisotropy = 8;
