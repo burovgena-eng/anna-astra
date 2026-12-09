@@ -326,7 +326,10 @@ export interface AstraWorld {
   whenReady: Promise<void>;
 }
 
-export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => void } = {}): AstraWorld {
+export function createWorld(canvas: HTMLCanvasElement, opts: {
+  onReady?: () => void;
+  onPerformanceFallback?: () => void;
+} = {}): AstraWorld {
   reportStatus('✓ сборка сцены…');
   const MOBILE = innerWidth < 760;
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -337,9 +340,6 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   const whenReady = new Promise<void>(res => { resolveReady = res; });
   let readySettled = false;
   const settleReady = () => { if (!readySettled) { readySettled = true; resolveReady(); opts.onReady?.(); } };
-  // safety: never block the page longer than 9s on the model
-  const readyGuard = window.setTimeout(settleReady, 9000);
-
   const engine = new Engine({
     canvas, fov: 45, background: 0x050309, exposure: 0.82,
     dpr: MOBILE ? 1 : undefined,
@@ -355,6 +355,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
             return [volume];
           } }) as PostOptions,
   });
+  // Safety: never wait longer than 9s for the model.
+  const readyGuard = window.setTimeout(settleReady, 9000);
   const { scene, camera, renderer } = engine;
 
   const envTex = studioEnvironment(renderer, {
@@ -895,7 +897,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
     smokeMaterial.uniforms.uFade.value = rf;
   });
 
-  engine.start();
+  engine.start(opts.onPerformanceFallback);
   reportStatus('✓ сцена собрана и запущена');
   console.info('[Astra] движок Dioramas запущен');
 

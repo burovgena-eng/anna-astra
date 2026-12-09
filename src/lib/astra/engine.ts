@@ -191,17 +191,20 @@ export class Engine {
   onAfterRender(fn: (dt: number, t: number) => void) { this.afters.push(fn); }
   onResize(fn: (w: number, h: number, dpr: number) => void) { this.resizers.push(fn); fn(this.w, this.h, this.dpr); }
 
-  start() {
+  start(onPerformanceFallback?: () => void) {
     if (this.running || this.disposed) return;
     this.running = true;
     let slowFrames = 0;
+    let slowTime = 0;
     const loop = () => {
       if (!this.running || this.disposed) return;
       requestAnimationFrame(loop);
       if (document.hidden) return;
-      const dt = Math.min(this.clock.getDelta(), 1 / 20);
+      const frameTime = this.clock.getDelta();
+      const dt = Math.min(frameTime, 1 / 20);
       if (this.paused) {
         slowFrames = 0;
+        slowTime = 0;
         return;
       }
       slowFrames = dt > .027 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
@@ -209,6 +212,16 @@ export class Engine {
         this.renderScale = Math.max(.7, this.renderScale * .85);
         slowFrames = 0;
         this.resize();
+      }
+      if (onPerformanceFallback && this.renderScale <= .71) {
+        slowTime = frameTime > .041
+          ? slowTime + Math.min(frameTime, .15)
+          : Math.max(0, slowTime - frameTime * 3);
+        if (slowTime >= 1.4) {
+          this.running = false;
+          onPerformanceFallback();
+          return;
+        }
       }
       this.time += dt;
       for (const f of this.ticks) {

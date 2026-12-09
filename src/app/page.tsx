@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMotionValue } from 'framer-motion';
 import type { AstraWorld } from '@/lib/astra/world';
 import SceneCanvas from '@/components/astra/SceneCanvas';
@@ -127,6 +127,8 @@ export default function Home() {
   const [sending, setSending] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [cinematic, setCinematic] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const fallbackAnchor = useRef<number | null>(null);
   const [debug, setDebug] = useState(false);
   const [debugLines, setDebugLines] = useState<string[]>([]);
   const [dateMin, setDateMin] = useState('');
@@ -142,6 +144,23 @@ export default function Home() {
     setDateMin(new Date().toISOString().slice(0, 10));
     setDebug(new URLSearchParams(location.search).has('debug'));
   }, []);
+
+  const onSceneFail = useCallback(() => {
+    const journey = document.getElementById('journey');
+    if (cinematic && journey && scrollY > 8) {
+      fallbackAnchor.current = Math.max(0, -journey.getBoundingClientRect().top);
+    }
+    setWebglFailed(true);
+    setCinematic(false);
+  }, [cinematic]);
+
+  useLayoutEffect(() => {
+    const anchor = fallbackAnchor.current;
+    if (cinematic || anchor === null) return;
+    fallbackAnchor.current = null;
+    const journey = document.getElementById('journey');
+    if (journey) scrollTo({ top: scrollY + journey.getBoundingClientRect().top + anchor, behavior: 'instant' });
+  }, [cinematic]);
 
   const onJourneyFrame = useCallback((frame: number) => {
     if (!cinematic) return;
@@ -464,10 +483,10 @@ export default function Home() {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
       <img className="hero-poster" aria-hidden="true" alt="" width="390" height="715" fetchPriority="high"
         src={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/astra/hero-poster.webp'} />
-      <SceneCanvas worldRef={worldRef} visible={cinematic} onReady={() => {
+      {!webglFailed && <SceneCanvas worldRef={worldRef} visible={cinematic} onReady={() => {
         if (scrollY <= 8) setCinematic(true);
         else worldRef.current?.setPaused(true);
-      }} onFail={() => setCinematic(false)} />
+      }} onFail={onSceneFail} />}
 
       <div className="page-dim" ref={dimRef} aria-hidden="true" />
       <div className="vignette" aria-hidden="true" />
