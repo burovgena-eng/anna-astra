@@ -87,7 +87,8 @@ export class Engine {
     this.maxDpr = opts.dpr ?? 1.75;
     this.fixedSize = opts.fixedSize ?? null;
     this.renderer = new THREE.WebGLRenderer({
-      canvas: opts.canvas, antialias: false, alpha: opts.alpha ?? false, stencil: false, depth: true, powerPreference: 'high-performance',
+      canvas: opts.canvas, antialias: false, alpha: opts.alpha ?? false, stencil: false, depth: true,
+      powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true,
     });
     const r = this.renderer;
     r.outputColorSpace = THREE.SRGBColorSpace;
