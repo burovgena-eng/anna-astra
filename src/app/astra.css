@@ -30,9 +30,9 @@ body{
 .container{width:min(1180px,92vw);margin-inline:auto}
 
 /* ---------- Фоновые слои ---------- */
-.hero-poster{position:fixed;inset:0;width:100%;height:100svh;object-fit:contain;object-position:center;background:#050309;pointer-events:none}
+.hero-poster{position:fixed;inset:0;width:100%;height:100svh;object-fit:cover;object-position:center;background:#050309;pointer-events:none}
 #sky{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
-@media(max-width:759px){.hero-poster{position:fixed;inset:0;width:100%;height:100svh;object-fit:contain;object-position:center;background:#050309;pointer-events:none}
+@media(max-width:759px){.hero-poster{object-fit:contain}
 #sky{height:100svh}}
 .page-dim{position:fixed;inset:0;z-index:1;pointer-events:none;background:rgba(5,4,10,.62);opacity:0}
 .vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(120% 90% at 50% 42%,transparent 52%,rgba(3,2,8,.6) 100%)}

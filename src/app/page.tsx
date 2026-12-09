@@ -481,8 +481,12 @@ export default function Home() {
   /* ---------- разметка ---------- */
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
-      <img className="hero-poster" aria-hidden="true" alt="" width="390" height="715" fetchPriority="high"
-        src={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/astra/hero-poster.webp'} />
+      <picture aria-hidden="true">
+        <source media="(min-width: 760px)"
+          srcSet={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/astra/hero-poster-desktop.webp'} />
+        <img className="hero-poster" alt="" width="390" height="715" fetchPriority="high"
+          src={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/astra/hero-poster.webp'} />
+      </picture>
       {!webglFailed && <SceneCanvas worldRef={worldRef} visible={cinematic} onReady={() => {
         if (scrollY <= 8) setCinematic(true);
         else worldRef.current?.setPaused(true);

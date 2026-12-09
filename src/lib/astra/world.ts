@@ -218,14 +218,14 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   }
   const int STEPS = 18;
   float stepL = len / float(STEPS);
-  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float jitter = mix(0.25, 0.75, vnoise(vec3(uv * 52.0, 0.0)));
   vec3 acc = vec3(0.);
   float transmittance = 1.0;
   for (int i = 0; i < STEPS; i++) {
     float t = (float(i) + jitter) * stepL;
     vec3 p = ro + rd * t;
     vec3 q = p * uNoiseScale + uWind * uTime;
-    float n = vnoise(q) * 0.65 + vnoise(q * 2.7 + 7.1) * 0.35;
+    float n = vnoise(q);
     float foregroundClearance = 1.0 - smoothstep(-1.1, 1.65, p.z);
     float dens = uDensity * mix(1.0, n * n * 2.4, uNoise) * smoothstep(uFloorY - 0.2, uFloorY + 0.6, p.y) * foregroundClearance;
     float lowMist = exp(-max(p.y - uFloorY, 0.0) * 1.6);
@@ -339,6 +339,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: {
   let resolveReady!: () => void;
   const whenReady = new Promise<void>(res => { resolveReady = res; });
   let readySettled = false;
+  let modelSettled = false;
   const settleReady = () => { if (!readySettled) { readySettled = true; resolveReady(); opts.onReady?.(); } };
   const engine = new Engine({
     canvas, fov: 45, background: 0x050309, exposure: 0.82,
@@ -350,13 +351,16 @@ export function createWorld(canvas: HTMLCanvasElement, opts: {
           bloom: { intensity: 1.0, luminanceThreshold: 0.78, mipmapBlur: true, radius: 0.72, levels: 5 }, tone: 'agx',
           vignette: { offset: 0.26, darkness: 0.8 },
           extra: (camera) => {
-            volume = new VolumetricSpotEffect(camera, { density: 0.13, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -1.7 });
+            volume = new VolumetricSpotEffect(camera, { density: 0.13, noise: 0.65, noiseScale: 0.95, maxDist: 26, floorY: -1.7 });
             volume.add(moonSpot, { scale: 0.047, range: 0.026, softness: 0.27 });
             return [volume];
           } }) as PostOptions,
   });
   // Safety: never wait longer than 9s for the model.
-  const readyGuard = window.setTimeout(settleReady, 9000);
+  const readyGuard = window.setTimeout(() => { modelSettled = true; }, 9000);
+  engine.onAfterRender(() => {
+    if (modelSettled && !readySettled) settleReady();
+  });
   const { scene, camera, renderer } = engine;
 
   const envTex = studioEnvironment(renderer, {
@@ -698,18 +702,19 @@ export function createWorld(canvas: HTMLCanvasElement, opts: {
         vec3 inverseRay = (step(vec3(0.0), ray) * 2.0 - 1.0) / max(abs(ray), vec3(0.0001));
         vec3 exitDistances = max((uMin - vWorld) * inverseRay, (uMax - vWorld) * inverseRay);
         float span = max(0.0, min(exitDistances.x, min(exitDistances.y, exitDistances.z)));
+        if (span < 0.001) discard;
         const int steps = 20;
         float stride = span / float(steps);
         float transmittance = 1.0;
         vec3 scatter = vec3(0.0);
-        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float jitter = mix(0.25, 0.75, noise(vWorld * 4.0));
 
         for (int i = 0; i < steps; i++) {
           vec3 p = vWorld + ray * (float(i) + jitter) * stride;
           vec3 q = p * vec3(0.54, 1.5, 0.72) + vec3(-uTime * 0.18, -uTime * 0.08, uTime * 0.06);
           float drift = noise(q * 0.66);
           vec3 warped = q + vec3(drift * 1.8, drift * 1.25, 0.0);
-          float cloud = mix(noise(warped), noise(warped * 2.25 + 9.0), 0.27);
+          float cloud = noise(warped);
           float tendril = smoothstep(0.37, 0.77, cloud);
           float height = 1.0 - smoothstep(-1.22, 1.1 + (drift - 0.5) * 0.9, p.y);
           float behind = 1.0 - smoothstep(-7.65, -3.25, p.z);
@@ -769,12 +774,12 @@ export function createWorld(canvas: HTMLCanvasElement, opts: {
       reportStatus('✗ модель не размещена — показан процедурный реквизит');
     } finally {
       window.clearTimeout(readyGuard);
-      settleReady();
+      modelSettled = true;
     }
   }, undefined, () => {
     reportStatus('… модель недоступна — показан процедурный реквизит');
     window.clearTimeout(readyGuard);
-    settleReady();
+    modelSettled = true;
   });
 
   /* ---- Poly Haven textures (CC0): floor / walls / cloth ---- */
