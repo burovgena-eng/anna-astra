@@ -175,6 +175,8 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       }
       const progress = (currentScroll - top) / travel;
       const p = playback(mobileCommand ?? progress, time);
+      const needsSyncPaint = [STAR_TEXT_SETTLED, RUNE_REWRITE_START, RUNE_REWRITE_END]
+        .some(boundary => (p >= boundary) !== (lastPlayback >= boundary));
       if (p === 1 && lastPlayback > .905 && lastPlayback < 1 && progress >= 0 && progress < 1) {
         mobileCommand = undefined;
         document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -237,7 +239,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       }
       const cardTransition = p >= .307 && p <= .609;
       if (!cardTransition) backdropPainted = false;
-      if (context && width && height && (!cardTransition || !backdropPainted) && time - lastPaint >= 30) {
+      if (context && width && height && (!cardTransition || !backdropPainted) && (needsSyncPaint || time - lastPaint >= 30)) {
         lastPaint = time;
         backdropPainted = cardTransition;
         if (p < STAR_TEXT_SETTLED && openingSky) {

@@ -72,6 +72,7 @@ export class Engine {
   private w = 1;
   private h = 1;
   private dpr = 1;
+  private renderScale = 1;
   private tickErrorShown = false;
   private frames = 0;
   private fpsT = 0;
@@ -176,7 +177,7 @@ export class Engine {
     this.w = cw || innerWidth;
     this.h = ch || innerHeight;
     const pixelBudget = 2_500_000;
-    this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr, Math.sqrt(pixelBudget / Math.max(1, this.w * this.h)));
+    this.dpr = Math.min(devicePixelRatio || 1, this.maxDpr, Math.sqrt(pixelBudget / Math.max(1, this.w * this.h))) * this.renderScale;
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.w, this.h, false);
     this.camera.aspect = this.w / this.h;
@@ -192,12 +193,22 @@ export class Engine {
   start() {
     if (this.running || this.disposed) return;
     this.running = true;
+    let slowFrames = 0;
     const loop = () => {
       if (!this.running || this.disposed) return;
       requestAnimationFrame(loop);
       if (document.hidden) return;
       const dt = Math.min(this.clock.getDelta(), 1 / 20);
-      if (this.paused) return;
+      if (this.paused) {
+        slowFrames = 0;
+        return;
+      }
+      slowFrames = dt > .027 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
+      if (slowFrames >= 24 && this.renderScale > .71) {
+        this.renderScale = Math.max(.7, this.renderScale * .85);
+        slowFrames = 0;
+        this.resize();
+      }
       this.time += dt;
       for (const f of this.ticks) {
         try { f(dt, this.time); } catch (e) {

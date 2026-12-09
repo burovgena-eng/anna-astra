@@ -216,7 +216,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
       len = mix(len, min(len, crystalEntry), silhouetteFade);
     }
   }
-  const int STEPS = 28;
+  const int STEPS = 18;
   float stepL = len / float(STEPS);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 acc = vec3(0.);
@@ -345,9 +345,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
     dpr: MOBILE ? 1 : undefined,
     shadows: !MOBILE,
     post: (MOBILE
-      ? { ao: false, depthTexture: false, smaa: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8 }, tone: 'agx', vignette: { offset: 0.26, darkness: 0.74 } }
-      : { ao: { intensity: 3.0, aoRadius: 1.4, distanceFalloff: 1.1 }, depthTexture: true,
-          bloom: { intensity: 1.0, luminanceThreshold: 0.78, mipmapBlur: true, radius: 0.72 }, tone: 'agx',
+      ? { ao: false, depthTexture: false, smaa: false, noise: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8, levels: 4 }, tone: 'agx', vignette: { offset: 0.26, darkness: 0.74 } }
+      : { ao: false, depthTexture: true, noise: false,
+          bloom: { intensity: 1.0, luminanceThreshold: 0.78, mipmapBlur: true, radius: 0.72, levels: 5 }, tone: 'agx',
           vignette: { offset: 0.26, darkness: 0.8 },
           extra: (camera) => {
             volume = new VolumetricSpotEffect(camera, { density: 0.13, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -1.7 });
@@ -897,7 +897,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
 
   engine.start();
   reportStatus('✓ сцена собрана и запущена');
-  console.info('[Astra] движок Dioramas: N8AO + bloom + AgX + volumetric + пыль + туман');
+  console.info('[Astra] движок Dioramas запущен');
 
   return {
     setProgress(p: number) { P = p; },
