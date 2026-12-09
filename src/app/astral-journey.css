@@ -54,7 +54,7 @@ body:has(.astral-journey[data-live]) .nav:not(:focus-within){opacity:0;pointer-e
   .journey-wallpaper{background-position:center,center,53% 37%}
 }
 @media(prefers-reduced-motion:reduce), (max-height:470px){
-  .astral-journey{height:auto;background:#100e18}
+  .astral-journey{height:auto;background:#100e18;scroll-margin-top:var(--chapter-top)!important}
   .journey-stage{display:none}
   .journey-readable{position:static;width:min(90%,720px);height:auto;margin:0 auto;padding:54px 0 60px;clip-path:none;white-space:normal;overflow:visible}
   .journey-readable .journey-copy{width:100%}

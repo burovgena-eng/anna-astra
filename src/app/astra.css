@@ -121,6 +121,7 @@ body.menu-open .mobile-menu a{opacity:1;transform:none}
 /* ---------- Hero ---------- */
 .hero{position:relative}
 .hero--cinematic{height:360vh;height:360svh}
+.hero--cinematic + .reading{margin-top:-100vh;margin-top:-100svh}
 .hero-stage{position:sticky;top:0;height:100vh;height:100svh}
 @media(pointer:coarse) and (prefers-reduced-motion:no-preference) and (min-height:471px){
   .hero--cinematic .hero-stage{touch-action:pan-x pinch-zoom}
@@ -201,6 +202,7 @@ textarea:focus{border-color:var(--gold)}
 .service-radios.invalid{outline:1px solid rgba(224,140,125,.55);outline-offset:6px;border-radius:14px}
 .sr-item{position:relative}
 .sr-item input{position:absolute;opacity:0;pointer-events:none}
+.sr-item input:focus-visible+label,.consent input:focus-visible~.c-box{outline:2px solid var(--gold-2);outline-offset:3px}
 .sr-item label{position:relative;display:block;text-align:center;padding:13px 12px;border:1px solid rgba(233,220,196,.14);border-radius:12px;font-size:12.5px;letter-spacing:.08em;color:rgba(239,233,220,.65);cursor:pointer;transition:.3s;background:rgba(255,255,255,.015)}
 .sr-item label::after{content:'✶';position:absolute;top:7px;right:10px;font-size:10px;color:var(--gold-2);opacity:0;transition:.3s}
 .sr-item label:hover{border-color:rgba(216,183,118,.5)}
@@ -246,7 +248,8 @@ textarea:focus{border-color:var(--gold)}
 .faq-a-in p{margin:0}
 
 /* ---------- Футер ---------- */
-.footer{position:relative;z-index:2;border-top:1px solid rgba(233,220,196,.08);padding:52px 0 32px}
+.footer{position:relative;z-index:2;border-top:1px solid rgba(233,220,196,.08);padding:52px 0 32px;background:var(--bg)}
+@media(pointer:coarse){input[type="text"],input[type="date"],textarea{font-size:16px}}
 .foot-top{display:flex;justify-content:space-between;align-items:center;gap:30px;flex-wrap:wrap}
 .foot-mark{font-family:var(--serif);font-style:italic;font-size:clamp(28px,4vw,40px);color:#E9CF9C}
 .foot-nav{display:flex;gap:22px;flex-wrap:wrap}

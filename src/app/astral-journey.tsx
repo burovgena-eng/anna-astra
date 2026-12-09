@@ -261,13 +261,13 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     };
     const onStageTouchStart = (event: TouchEvent) => {
       touchY = event.touches.length === 1 ? event.touches[0].clientY : undefined;
-      touchLocked = performance.now() < readUntil || isJourneyTransition(lastPlayback);
+      touchLocked = false;
     };
     const onStageTouchMove = (event: TouchEvent) => {
       if (!coarsePointer.matches || media.matches || touchY === undefined || event.touches.length !== 1) return;
       const nextY = event.touches[0].clientY;
       const delta = touchY - nextY;
-      if (touchLocked || Math.abs(delta) < 28) return;
+      if (touchLocked || isJourneyTransition(lastPlayback) || Math.abs(delta) < 28) return;
       const stop = nextJourneySwipeStop(lastPlayback, delta);
       if (stop === undefined) return;
       touchLocked = true;
