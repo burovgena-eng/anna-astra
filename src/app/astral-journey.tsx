@@ -143,6 +143,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     let lastPlayback = 0;
     let mobileProgress: number | undefined;
     let nativeTouchAt = -Infinity;
+    let returnFromBooking = false;
     let mobileCommand: number | undefined;
     const coarsePointer = matchMedia('(pointer: coarse)');
 
@@ -151,7 +152,12 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       let currentScroll = scrollY;
       if (coarsePointer.matches && !media.matches && time - nativeTouchAt < 700) {
         const progress = (currentScroll - top) / travel;
-        const stop = mobileCommand === undefined && mobileProgress !== undefined ? nextJourneyStop(mobileProgress, progress) : undefined;
+        if (!returnFromBooking && mobileProgress !== undefined && mobileProgress >= 1 && progress < 1) {
+          returnFromBooking = true;
+          playback(1, time);
+        }
+        const stop = returnFromBooking ? .91
+          : mobileCommand === undefined && mobileProgress !== undefined ? nextJourneyStop(mobileProgress, progress) : undefined;
         if (stop !== undefined) {
           mobileCommand = stop;
           const target = Math.round(top + stop * travel);
@@ -255,6 +261,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
     const trackNativeTouch = (event: TouchEvent) => {
       if (!coarsePointer.matches || media.matches || event.touches.length !== 1) return;
       const insideStage = event.target instanceof Node && stage.contains(event.target);
+      if (event.type === 'touchstart') returnFromBooking = false;
       if (!insideStage && event.type === 'touchstart') mobileCommand = undefined;
       const scriptedHero = event.target instanceof Element && event.target.closest('.hero--cinematic .hero-stage');
       nativeTouchAt = insideStage || scriptedHero ? -Infinity : performance.now();
