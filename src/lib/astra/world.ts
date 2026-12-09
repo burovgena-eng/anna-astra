@@ -345,10 +345,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: { onReady?: () => v
     dpr: MOBILE ? 1 : undefined,
     shadows: !MOBILE,
     post: (MOBILE
-      ? { ao: false, depthTexture: false, smaa: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8 }, tone: 'agx', vignette: { offset: 0.26, darkness: 0.74 }, noise: 0.04 }
+      ? { ao: false, depthTexture: false, smaa: false, bloom: { intensity: 0.75, luminanceThreshold: 0.8 }, tone: 'agx', vignette: { offset: 0.26, darkness: 0.74 } }
       : { ao: { intensity: 3.0, aoRadius: 1.4, distanceFalloff: 1.1 }, depthTexture: true,
           bloom: { intensity: 1.0, luminanceThreshold: 0.78, mipmapBlur: true, radius: 0.72 }, tone: 'agx',
-          vignette: { offset: 0.26, darkness: 0.8 }, noise: 0.05,
+          vignette: { offset: 0.26, darkness: 0.8 },
           extra: (camera) => {
             volume = new VolumetricSpotEffect(camera, { density: 0.13, noise: 0.85, noiseScale: 1.15, maxDist: 26, floorY: -1.7 });
             volume.add(moonSpot, { scale: 0.047, range: 0.026, softness: 0.27 });

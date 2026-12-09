@@ -169,6 +169,10 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       }
       const progress = (currentScroll - top) / travel;
       const p = playback(mobileCommand ?? progress, time);
+      if (p === 1 && lastPlayback > .905 && lastPlayback < 1 && progress >= 0 && progress < 1) {
+        mobileCommand = undefined;
+        document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
       if (p !== lastPlayback && p > 0 && p < 1 && !isJourneyTransition(p)) {
         readUntil = time + 1500;
         gestureLocked = true;
@@ -271,7 +275,7 @@ export default function AstralJourney({ cinematic, onFrame }: { cinematic: boole
       const navHeight = document.querySelector<HTMLElement>('.nav')?.offsetHeight ?? 0;
       const position = stop >= 1
         ? top + root.offsetHeight - navHeight
-        : stop < 0 ? Math.min(scrollY, top) - height * .6 : top + stop * travel;
+        : stop < 0 ? 0 : top + stop * travel;
       scrollTo({ top: position, behavior: 'smooth' });
       schedule();
     };

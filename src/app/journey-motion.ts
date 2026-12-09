@@ -10,8 +10,8 @@ export const RUNE_REWRITE_START = .666;
 export const RUNE_REWRITE_END = .882;
 
 const chapterFrames = [0, .224, .608, .905, 1];
-const chapterThresholds = [.006, .30, .58, .83];
-const reverseThresholds = [.002, .275, .555, .805];
+const chapterThresholds = [0, .30, .58, .83];
+const reverseThresholds = [-.002, .275, .555, .805];
 const clipDurations = [1650, 2900, 3600, 1650];
 
 export function isJourneyTransition(frame: number) {
@@ -21,7 +21,7 @@ export function isJourneyTransition(frame: number) {
 export function nextJourneySwipeStop(frame: number, direction: number) {
   const chapter = chapterFrames.indexOf(frame);
   if (chapter < 0) return undefined;
-  const chapterStops = [.001, .14, .44, .71, .91];
+  const chapterStops = [-.005, .14, .44, .71, .91];
   return chapterStops[chapter + Math.sign(direction)] ?? (direction > 0 ? 1.005 : -.005);
 }
 

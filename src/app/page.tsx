@@ -115,7 +115,6 @@ export default function Home() {
   const hintRef = useRef<HTMLDivElement>(null);
   const dimRef = useRef<HTMLDivElement>(null);
   const yearRef = useRef<HTMLSpanElement>(null);
-  const preNumRef = useRef<HTMLDivElement>(null);
 
   /* ---------- state ---------- */
   const [menuOpen, setMenuOpen] = useState(false);
@@ -128,63 +127,21 @@ export default function Home() {
   const [sending, setSending] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [cinematic, setCinematic] = useState(false);
-  const [preDone, setPreDone] = useState(false);
-  const [preGone, setPreGone] = useState(false);
   const [debug, setDebug] = useState(false);
   const [debugLines, setDebugLines] = useState<string[]>([]);
   const [dateMin, setDateMin] = useState('');
 
-  const finishedRef = useRef(false);
-  const worldReadyRef = useRef(false);
-  const minTimeRef = useRef(false);
 
   /* ---------- глобальные эффекты ---------- */
   useEffect(() => {
     document.documentElement.classList.add('js');
+    document.body.classList.add('loaded');
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     scrollTo(0, 0);
     if (yearRef.current) yearRef.current.textContent = String(new Date().getFullYear());
     setDateMin(new Date().toISOString().slice(0, 10));
     setDebug(new URLSearchParams(location.search).has('debug'));
   }, []);
-
-  /* ---------- сцена + прелоадер ---------- */
-  const finishPreloader = () => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    setPreDone(true);
-    document.body.classList.add('loaded');
-    window.setTimeout(() => setPreGone(true), 700);
-  };
-
-  useEffect(() => {
-    // минимальное время показа (или мгновенно при reduced motion)
-    if (REDUCED) {
-      minTimeRef.current = true;
-      finishPreloader();
-      return;
-    }
-    const t0 = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - t0) / 1100);
-      if (preNumRef.current) preNumRef.current.textContent = String(Math.round(p * 100));
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else {
-        minTimeRef.current = true;
-        if (worldReadyRef.current) finishPreloader();
-      }
-    };
-    raf = requestAnimationFrame(tick);
-    const guard = window.setTimeout(() => finishPreloader(), 6000);
-    return () => { cancelAnimationFrame(raf); window.clearTimeout(guard); };
-  }, []);
-
-  const onWorldReady = () => {
-    worldReadyRef.current = true;
-    if (!REDUCED) setCinematic(true);
-    if (minTimeRef.current || REDUCED) finishPreloader();
-  };
 
   const onJourneyFrame = useCallback((frame: number) => {
     if (!cinematic) return;
@@ -250,7 +207,7 @@ export default function Home() {
         : 0;
       if (!cinematic || !stageHeight || journeyProgress < 0 || journeyProgress >= 1) {
         const pastBooking = journeyProgress >= 1 && (booking?.getBoundingClientRect().bottom ?? 1) <= 0;
-        worldRef.current?.setPaused(pastBooking);
+        worldRef.current?.setPaused(!cinematic || pastBooking);
         worldRef.current?.setProgress(journeyProgress >= 1 ? 0 : p);
       }
       const fade = smoothstep(0, 0.19, p);
@@ -505,27 +462,18 @@ export default function Home() {
   /* ---------- разметка ---------- */
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
-      <SceneCanvas worldRef={worldRef} onReady={onWorldReady} />
+      <img className="hero-poster" aria-hidden="true" alt="" width="390" height="715" fetchPriority="high"
+        src={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/astra/hero-poster.webp'} />
+      <SceneCanvas worldRef={worldRef} visible={cinematic} onReady={() => {
+        if (scrollY <= 8) setCinematic(true);
+        else worldRef.current?.setPaused(true);
+      }} onFail={() => setCinematic(false)} />
 
       <div className="page-dim" ref={dimRef} aria-hidden="true" />
       <div className="vignette" aria-hidden="true" />
       <div className="grain" aria-hidden="true" />
       <div className="cursor-dot" aria-hidden="true" />
       <div className="cursor-ring" aria-hidden="true"><span className="ring-in" /><span className="cursor-label" /></div>
-
-      {!preGone && (
-        <div id="preloader" className={preDone ? 'done' : ''} role="status" aria-live="polite">
-          <div className="pre-inner">
-            <svg className="pre-wheel" viewBox="0 0 100 100" aria-hidden="true">
-              <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(216,183,118,.5)" strokeWidth="1" strokeDasharray="3 6" />
-              <circle cx="50" cy="50" r="34" fill="none" stroke="rgba(216,183,118,.8)" strokeWidth="1" />
-              <path d="M50 24C51.5 38 62 48.5 76 50 62 51.5 51.5 62 50 76 48.5 62 38 51.5 24 50 38 48.5 48.5 38 50 24Z" fill="none" stroke="#F2DCA8" strokeWidth="1.2" />
-            </svg>
-            <div className="pre-num" ref={preNumRef}>0</div>
-            <div className="pre-word">Anna&nbsp;Astra</div>
-          </div>
-        </div>
-      )}
 
       <header className="nav" ref={navRef}>
         <div className="container nav-inner">
